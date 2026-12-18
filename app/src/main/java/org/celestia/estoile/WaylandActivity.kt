@@ -32,10 +32,11 @@ internal object WaylandBridge {
         }
     }
 
-    external fun open(path: String, width: Int, height: Int, fd: Int): Int
+    external fun open(path: String, width: Int, height: Int, fd: Int, device: Long = 0, scale120: Int = 120): Int
     external fun step(bitmap: Bitmap?, time: Int, timeout: Int): Int
     external fun input(kind: Int, x: Int, y: Int, code: Int, time: Int): Int
     external fun registerSlot(slot: Int, fd: Int): Int
+    external fun logicalWidth(): Int
     external fun bufferType(): Int
     external fun release(): Int
     external fun close(): Int
@@ -46,6 +47,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         private const val TAG = "EstoileWayland"
         private val worker = Executors.newSingleThreadExecutor()
     }
+    private val preview by lazy { intent.getBooleanExtra("preview68", false) }
     private val plasma by lazy { intent.getBooleanExtra("plasma", false) }
     private val quick by lazy { intent.getBooleanExtra("quick", false) }
     private val kwin by lazy { intent.getBooleanExtra("kwin", false) }
@@ -128,7 +130,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
-        if (plasma != intent.getBooleanExtra("plasma", false) || quick != intent.getBooleanExtra("quick", false) || kwin != intent.getBooleanExtra("kwin", false) || pool != intent.getBooleanExtra("pool", false) || zink != intent.getBooleanExtra("zink", false) ||
+        if (preview != intent.getBooleanExtra("preview68", false) || plasma != intent.getBooleanExtra("plasma", false) || quick != intent.getBooleanExtra("quick", false) || kwin != intent.getBooleanExtra("kwin", false) || pool != intent.getBooleanExtra("pool", false) || zink != intent.getBooleanExtra("zink", false) ||
             (!zink && !pool && dma != intent.getBooleanExtra("dma", false))) {
             setIntent(intent)
             recreate()
@@ -183,7 +185,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
     private fun handle(e: MotionEvent): Boolean {
         if (area.isEmpty) return true
         val action = e.actionMasked
-        if (kwin) {
+        if (kwin && !preview) {
             val index = if (action == MotionEvent.ACTION_MOVE)
                 (0 until e.pointerCount).firstOrNull { e.getToolType(it) == MotionEvent.TOOL_TYPE_STYLUS }
             else e.actionIndex.takeIf { e.getToolType(it) == MotionEvent.TOOL_TYPE_STYLUS }
@@ -246,8 +248,8 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
 
     private fun session() {
         if (kwin) {
-            runOnUiThread { status.text = "正在准备独立的 Debian 13 / KWin 6 会话…" }
-            KWinSession(applicationContext, quick, plasma, W).use { desktop ->
+            runOnUiThread { status.text = if (preview) "正在准备 Plasma 6.8.4 实验会话…" else "正在准备独立的 Debian 13 / KWin 6 会话…" }
+            KWinSession(applicationContext, quick, plasma, W, preview).use { desktop ->
                 penSession = desktop
                 desktop.run { process, log ->
                     render(process, log, desktop)
@@ -397,7 +399,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                     desktop?.requestSupportInfo()
                     Log.i(TAG, "first frame dma=$dma")
                     runOnUiThread {
-                        status.text = if (plasma) "Debian 13   ·   Plasma 6   ·   Wayland   ·   $W × $H"
+                        status.text = if (preview) "Plasma 6.8.4 · 实验 · Adreno 660 · $W × $H" else if (plasma) "Debian 13   ·   Plasma 6   ·   Wayland   ·   $W × $H"
                             else if (quick) "Debian 13   ·   KWin 6   ·   Qt Quick   ·   1280 × 800"
                             else if (kwin) "KWin 6   ·   wayland-0 → wayland-1   ·   1280 × 800   ·   QPainter   ·   长按此处回放笔迹"
                             else if (zink) "Zink   /   OpenGL   ·   EGL Wayland   ·   1280 × 800   ·   DMA-BUF 复制"

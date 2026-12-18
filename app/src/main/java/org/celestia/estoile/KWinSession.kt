@@ -16,10 +16,12 @@ internal class KWinSession(
     private val context: Context,
     private val quick: Boolean,
     private val plasma: Boolean,
-    private val width: Int
+    private val width: Int,
+    private val preview: Boolean = false,
+    private val previewScale: Int = if (preview) PlasmaProfile.previewScale(context) else 120
 ) : AutoCloseable {
     private val root = when {
-        plasma -> PlasmaProfile.root(context)
+        plasma -> PlasmaProfile.root(context, preview)
         quick -> QuickImage.prepare(context)
         else -> File(context.cacheDir, "kwroot")
     }
@@ -29,6 +31,7 @@ internal class KWinSession(
         else -> "estoile-target"
     }
     private val logs = File(context.cacheDir, when {
+        preview -> "plasma68"
         plasma -> "plasma"
         quick -> "quick"
         else -> "kwin"
@@ -52,6 +55,11 @@ internal class KWinSession(
     private var nextCheck = 0L
 
     private fun updateScale() {
+        if (preview) {
+            // KWin 6.8 sends the rounded logical output bounds on every present.
+            scale = width.toFloat() / WaylandBridge.logicalWidth()
+            return
+        }
         val now = SystemClock.uptimeMillis()
         if (!plasma || now < nextCheck) return
         nextCheck = now + 150
@@ -74,6 +82,7 @@ internal class KWinSession(
     }
 
     fun writePen(bytes: ByteArray) {
+        if (preview) return
         if (scale != 1f) {
             val sample = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
             // Sample.x/y follow the int64 timestamp and int32 phase.
@@ -122,8 +131,8 @@ internal class KWinSession(
             QuickImage.unpack(root, context.assets.open("kwin.zip"))
             stamp.writeText(apk)
         }
-        val module = File(lib, "libestoile-pen.so")
-        context.assets.open("wayland/libestoile-pen.so").use { src -> module.outputStream().use { src.copyTo(it) } }
+        val module = File(lib, if (preview) "kgsl68.so" else "libestoile-pen.so")
+        context.assets.open("wayland/${module.name}").use { src -> module.outputStream().use { src.copyTo(it) } }
         if (!quick && !plasma) {
             val client = File(root, "usr/bin/estoile-target")
             context.assets.open("wayland/target").use { src -> client.outputStream().use { src.copyTo(it) } }
@@ -152,7 +161,15 @@ internal class KWinSession(
         pb.environment().apply {
             clear()
             for (entry in shell.env) put(entry.substringBefore('='), entry.substringAfter('='))
-            if (name == "kwin_wayland") put("LD_PRELOAD", getValue("LD_PRELOAD") + ":$lib/libestoile-pen.so")
+            if (preview && name == "kwin_wayland") {
+                put("LD_PRELOAD", getValue("LD_PRELOAD") + ":$lib/kgsl68.so")
+                put("KWIN_RENDER_NODES", "/dev/kgsl-3d0")
+                put("MESA_LOADER_DRIVER_OVERRIDE", "zink")
+                put("GALLIUM_DRIVER", "zink")
+                put("LIBGL_KOPPER_DRI2", "true")
+                put("GALLIUM_THREAD", "0")
+                put("VK_DRIVER_FILES", "/usr/lib/turnip.json")
+            } else if (name == "kwin_wayland") put("LD_PRELOAD", getValue("LD_PRELOAD") + ":$lib/libestoile-pen.so")
             put("DDNATV_REAL_EXE", exe.path)
             put("DBUS_SESSION_BUS_ADDRESS","unix:path=/run/estoile/bus")
             put("XDG_RUNTIME_DIR","/run/estoile")
@@ -161,7 +178,7 @@ internal class KWinSession(
             put("KDE_SESSION_VERSION","6")
             put("KDE_APPLICATIONS_AS_SCOPE","0")
             put("QT_FORCE_STDERR_LOGGING","1")
-            put("KWIN_COMPOSE","Q")
+            put("KWIN_COMPOSE", if (preview) "O2" else "Q")
             put("KWIN_USE_OVERLAYS","0")
             put("KWIN_FORCE_SW_CURSOR","1")
             put("QT_QUICK_BACKEND","software")
@@ -198,7 +215,7 @@ internal class KWinSession(
         }
         return pb.start().also {
             children.add(it)
-            if (name == "kwin_wayland") startWriter(it) else it.outputStream.close()
+            if (!preview && name == "kwin_wayland") startWriter(it) else it.outputStream.close()
         }
     }
 
@@ -224,13 +241,20 @@ internal class KWinSession(
         check(probe.waitFor(5, TimeUnit.SECONDS) && probe.exitValue() == 0) {
             "D-Bus · " + File(logs,"dbus-send.log").readText().takeLast(180)
         }
-        ParcelFileDescriptor.open(File("/dev/null"), ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+        val table = if (preview) File(run, "formats").apply {
+            val data = ByteBuffer.allocate(64).order(ByteOrder.LITTLE_ENDIAN)
+            for (format in listOf("XR24","AR24","XB24","AB24"))
+                data.put(format.toByteArray()).putInt(0).putLong(0)
+            writeBytes(data.array())
+        } else File("/dev/null")
+        ParcelFileDescriptor.open(table, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
             val bridge = WaylandBridge
             try {
                 val height = width * 5 / 8
-                check(bridge.open("$run/wayland-0",width,height,fd.fd) == 0)
+                check(bridge.open("$run/wayland-0",width,height,fd.fd, if (preview) Os.stat("/dev/kgsl-3d0").st_rdev else 0, previewScale) == 0)
                 val kwin = launch("kwin_wayland","--wayland-display","wayland-0","--socket","wayland-1",
-                    "--width",width.toString(),"--height",height.toString(),"--no-lockscreen","--no-global-shortcuts")
+                    "--width",width.toString(),"--height",height.toString(),"--no-lockscreen","--no-global-shortcuts",
+                    *(if (preview) arrayOf("--inputmethod", "/usr/bin/plasma-keyboard") else emptyArray()))
                 render(kwin, File(logs,"kwin_wayland.log"))
             } finally {
                 close()

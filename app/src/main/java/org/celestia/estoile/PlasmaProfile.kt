@@ -11,8 +11,11 @@ internal object PlasmaProfile {
         context.getSharedPreferences("plasma", Context.MODE_PRIVATE).getInt("width", DEFAULT_WIDTH)
             .takeIf { it in widths } ?: DEFAULT_WIDTH
 
-    fun root(context: Context): File {
-        val root = File(context.filesDir, "m3/plasma-v1").canonicalFile
+    fun previewScale(context: Context): Int =
+        if (context.getSharedPreferences("plasma", Context.MODE_PRIVATE).getBoolean("large68", false)) 150 else 120
+
+    fun root(context: Context, preview: Boolean = false): File {
+        val root = File(context.filesDir, if (preview) "m3/plasma68" else "m3/plasma-v1").canonicalFile
         check(root.parentFile == File(context.filesDir, "m3").canonicalFile)
         check(File(root, "usr/bin/plasmashell").canExecute()) {
             "请先运行 tools/install-plasma.sh 安装 Plasma 桌面"

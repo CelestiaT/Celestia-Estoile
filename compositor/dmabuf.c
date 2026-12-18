@@ -1,4 +1,4 @@
-// linux-dmabuf v3, single opaque RGBA plane, explicit DRM_FORMAT_MOD_LINEAR.
+// linux-dmabuf v3/v4, single opaque RGBA plane, explicit DRM_FORMAT_MOD_LINEAR.
 #include "dmabuf.h"
 #include "linux-dmabuf-v1-server-protocol.h"
 #include <linux/dma-buf.h>
@@ -160,20 +160,44 @@ static void params(ARGS, uint32_t id) {
     if (!r) { free(p); wl_client_post_no_memory(client); return; }
     wl_resource_set_implementation(r, &params_ops, p, dispose);
 }
-static const struct zwp_linux_dmabuf_v1_interface ops = { .destroy=destroy, .create_params=params };
+static int table_fd;
+static uint64_t render_device;
+static const struct zwp_linux_dmabuf_feedback_v1_interface feedback_ops = {.destroy=destroy};
+static void feedback(ARGS, uint32_t id) {
+    struct wl_resource *f = wl_resource_create(client, &zwp_linux_dmabuf_feedback_v1_interface, 4, id);
+    if (!f) { wl_client_post_no_memory(client); return; }
+    wl_resource_set_implementation(f, &feedback_ops, NULL, NULL);
+    uint16_t indices[] = {0,1,2,3};
+    struct wl_array dev = {sizeof(render_device),0,&render_device};
+    struct wl_array list = {sizeof(indices),0,indices};
+    zwp_linux_dmabuf_feedback_v1_send_format_table(f, table_fd, 64);
+    zwp_linux_dmabuf_feedback_v1_send_main_device(f, &dev);
+    zwp_linux_dmabuf_feedback_v1_send_tranche_target_device(f, &dev);
+    zwp_linux_dmabuf_feedback_v1_send_tranche_flags(f, 0);
+    zwp_linux_dmabuf_feedback_v1_send_tranche_formats(f, &list);
+    zwp_linux_dmabuf_feedback_v1_send_tranche_done(f);
+    zwp_linux_dmabuf_feedback_v1_send_done(f);
+}
+static void surface_feedback(ARGS, uint32_t id, struct wl_resource *surface) {
+    feedback(client,resource,id);
+}
+static const struct zwp_linux_dmabuf_v1_interface ops = { .destroy=destroy, .create_params=params,
+    .get_default_feedback=feedback, .get_surface_feedback=surface_feedback };
 static void bind_dma(struct wl_client *c, void *data, uint32_t version, uint32_t id) {
     if (!*owner) *owner = c;
     if (*owner != c) { wl_client_post_implementation_error(c, "single client only"); return; }
     struct wl_resource *r = wl_resource_create(c, &zwp_linux_dmabuf_v1_interface, version, id);
     if (!r) { wl_client_post_no_memory(c); return; }
     wl_resource_set_implementation(r, &ops, NULL, NULL);
+    if (version >= 4) return;
     const uint32_t formats[] = {ABGR8888, XBGR8888, ARGB8888, XRGB8888};
     for (int i = 0; i < (count ? 1 : 4); i++) {
         if (version >= 3) zwp_linux_dmabuf_v1_send_modifier(r, formats[i], 0, 0);
         else zwp_linux_dmabuf_v1_send_format(r, formats[i]);
     }
 }
-int publish_dma(struct wl_display *display, int w, int h, struct wl_client **client) {
+int publish_dma(struct wl_display *display, int w, int h, struct wl_client **client, int table, uint64_t device) {
+    table_fd = table; render_device = device;
     width = w; height = h; owner = client; count = 0;
-    return wl_global_create(display, &zwp_linux_dmabuf_v1_interface, 3, NULL, bind_dma) != NULL;
+    return wl_global_create(display, &zwp_linux_dmabuf_v1_interface, device ? 4 : 3, NULL, bind_dma) != NULL;
 }

@@ -47,6 +47,27 @@ guest() {
         DDNATV_REAL_EXE="$root/usr/bin/$name" "$qemu" -E LD_PRELOAD="$root/usr/lib/libddnatv-hook.so" \
         "$lib/ld-linux-aarch64.so.1" --library-path "$lib:$root/usr/lib" --argv0 "$name" "$root/usr/bin/$name" "$@"
 }
+if [[ ${1:-} == plasma68 ]]; then
+    # Resolve only in a throwaway copy. Never add sid to a user's trixie apt sources.
+    : >"$root/etc/apt/sources.list.d/debian.sources"
+    for suite in sid experimental; do
+        prefix=$lists/mirrors.tuna.tsinghua.edu.cn_debian_dists_$suite
+        release=build/k68/$suite.release
+        gpgv --keyring "$root/usr/share/keyrings/debian-archive-keyring.pgp" "$release"
+        grep -qx "Codename: ${suite/experimental/rc-buggy}" "$release"
+        sha=$(awk 'length($1)==64 && $3=="main/binary-arm64/Packages.xz" {print $1}' "$release")
+        echo "$sha  build/k68/$suite.xz" | sha256sum -c -
+        cp "$release" "${prefix}_InRelease"
+        xz -dc "build/k68/$suite.xz" > "${prefix}_main_binary-arm64_Packages"
+        echo "deb https://mirrors.tuna.tsinghua.edu.cn/debian $suite main" >>"$root/etc/apt/sources.list"
+    done
+    guest apt-get -s -t experimental --no-install-recommends install \
+        plasma-workspace plasma-desktop kwin-wayland kwin-style-breeze breeze-cursor-theme \
+        plasma-keyboard kscreen systemsettings qt6-wayland dbus-daemon fonts-wqy-microhei \
+        qml-qt6 libgles2 libgl1-mesa-dri libegl-mesa0 libvulkan1 libglib2.0-bin >build/k68/apt.txt
+    grep '^Inst plasma-workspace ' build/k68/apt.txt
+    exit 0
+fi
 guest dpkg --audit > "$tmp/audit"
 if [[ -s $tmp/audit ]]; then cat "$tmp/audit"; exit 1; fi
 guest apt-get check

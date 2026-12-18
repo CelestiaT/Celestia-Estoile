@@ -232,3 +232,13 @@ DBY2-W00 的用户验证表明，1920 × 1200 基本可接受，日常操作还�
 1. 在单独入口验证 KWin 的 OpenGL 合成，走 Adreno 660 Turnip、Zink、嵌套 Wayland，复测 DMA-BUF、光标、缩放和后台恢复。DroidDeck 的 tools/desktop-kde 使用 Arch Linux ARM，固定 KWin 6.8.2，参考其嵌套输出缩放、渲染节点、滚动事件补丁。
 2. 准备独立的 ARM64 桌面依赖集并核对 ABI。当前 Debian 13 镜像是 Qt 6.8.2、KF 6.13 和 Plasma 6.3.6。[KWin 6.8 移除了 QPainter](https://kde.org/announcements/changelogs/plasma/6/6.7.5-6.8.0/)，切换后移除对应兼容代码并重新适配 M-Pencil。[Plasma Keyboard 6.8 的构建要求](https://raw.githubusercontent.com/KDE/plasma-keyboard/v6.8.0/CMakeLists.txt)为 Qt 6.11、KF 6.30 起。
 3. 接入原生 Plasma Keyboard，测试触摸焦点、手写笔点按、自动弹出和收起、窗口避让，以及 KWrite、Ghostty、Firefox 中的输入。多指手势还需要扩展当前单触点转发。
+
+## 21. Plasma 6.8.4 首次真机运行
+
+用户在 6.3.6 下仍观察到分数缩放时背景、指针和列表抖动。单帧残影检测无法排除帧间抖动。保留原入口和应用键盘，新入口从独立目录启动，安装与测试见 README。
+
+- 已用签名索引复核 797 个包的锁文件。实验环境使用 Debian sid 的 glibc 2.44、Qt 6.11.2 和 experimental 的 Plasma 6.8.4。使用 NativeGuest 直接运行 arm64 ELF，不需要 root 或 proot。独立目录只展开包文件，尚需解决包管理与持续更新。
+- 参考 DroidDeck 显式选择嵌套渲染节点的思路，按宿主反馈中的 KGSL 设备号匹配 KWin RenderDevice。固定硬件会话用空闲 eventfd 代替 udev 热插拔监听。6.8 使用单独的预加载库，避免引入 6.3 的私有 ABI 和 QPainter 补丁。
+- 宿主实现固定主图层所需的子表面、视口、单色父缓冲、DMA-BUF v4 反馈和呈现回调。KWin 报告 OpenGL ES、Zink、Turnip Adreno 660。桌面客户端暂保留 Qt Quick 软件后端，宿主仍逐帧复制到 Bitmap。
+- 从 KWin 6.8 的 WaylandOutput::applyChanges 和 applyConfigure 确认，嵌套缩放来自宿主。启动器提供 100% 和 125%，按 xdg_surface 的逻辑宽度换算输入。自动测试在移动指针时逐帧比较一条 1600 × 80 的固定背景。该检测不覆盖 Android 合成、光标位置的时间稳定性和滚动时文字的抖动。
+- 已验证 Plasma Keyboard 英文键入。后续优先完成真实屏幕动态验收、M-Pencil 压力倾角和常用应用迁移，再决定是否切换默认入口。保留现有键盘按钮作为备用。

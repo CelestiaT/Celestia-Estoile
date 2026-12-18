@@ -10,11 +10,13 @@ import java.io.File
 /** Exercise the real Wayland bridge without depending on an Android display.
  * Only the app's own KWin framebuffer is captured. */
 class PlasmaTest : Instrumentation() {
+    private var preview = false
     private var apps = false
     private var scaleTest = false
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
+        preview = arguments?.getString("preview") == "68"
         apps = arguments?.getString("apps") == "yes"
         scaleTest = arguments?.getString("scale") == "yes"
         start()
@@ -32,21 +34,30 @@ class PlasmaTest : Instrumentation() {
     }
 
     private fun exercise(result: Bundle) {
-        val dir = File(targetContext.cacheDir, "plasma").apply { mkdirs() }
+        val dir = File(targetContext.cacheDir, if (preview) "plasma68" else "plasma").apply { mkdirs() }
         val w = PlasmaProfile.DEFAULT_WIDTH
         val h = w * 5 / 8
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) }
-        KWinSession(targetContext, false, true, w).use { session ->
+        KWinSession(targetContext, false, true, w, preview, if (preview && scaleTest) 150 else 120).use { session ->
             session.run { kwin, _ ->
                 var frames = 0
+                var baseline: IntArray? = null
+                val strip = IntArray(1600 * 80)
+                var sampled = 0
+                var changed = 0
                 fun pump(ms: Long) {
                     val end = SystemClock.uptimeMillis() + ms
                     while (SystemClock.uptimeMillis() < end) {
-                        check(kwin.isAlive)
+                        check(kwin.isAlive) { "KWin exit ${kwin.exitValue()}" }
                         session.tick()
                         val frame = WaylandBridge.step(bitmap, SystemClock.uptimeMillis().toInt(), 12)
                         check(frame >= 0)
                         if (frame == 1 && frames++ == 0) session.requestSupportInfo()
+                        if (frame == 1) baseline?.let {
+                            bitmap.getPixels(strip, 0, 1600, 120, 120, 1600, 80)
+                            sampled++
+                            if (!it.contentEquals(strip)) changed++
+                        }
                     }
                 }
                 fun capture(name: String) {
@@ -77,8 +88,13 @@ class PlasmaTest : Instrumentation() {
                     }
                     val original = session.scale
                     try {
-                        apply(if (original == 1.25f) 1.1f else 1.25f)
+                        if (preview) check(original == 1.25f) { "Actual scale $original" }
+                        else apply(if (original == 1.25f) 1.1f else 1.25f)
                         capture("scaled")
+                        if (preview) {
+                            bitmap.getPixels(strip, 0, 1600, 120, 120, 1600, 80)
+                            baseline = strip.copyOf()
+                        }
                         // Cross a clean wallpaper with the software cursor, then park it
                         // outside the comparison area. Old positions must be repainted.
                         for (i in 0..30) {
@@ -87,6 +103,9 @@ class PlasmaTest : Instrumentation() {
                         }
                         session.input(4, 1700, 940, 0, SystemClock.uptimeMillis().toInt())
                         pump(600)
+                        baseline = null
+                        result.putInt("motionFrames", sampled)
+                        result.putInt("backgroundChanges", changed)
                         capture("cursor")
 
                         tap(40, h - 35)
@@ -100,15 +119,21 @@ class PlasmaTest : Instrumentation() {
                             session.input(kind, 610, y, 0, SystemClock.uptimeMillis().toInt())
                             pump(35)
                         }
-                        touch(0, 790)
-                        for (i in 1..25) touch(1, 790 - i * 14)
-                        touch(2, 440)
+                        val startY = if (preview) 675 else 790
+                        touch(0, startY)
+                        for (i in 1..25) touch(1, startY - i * 14)
+                        touch(2, startY - 350)
                         pump(1700)
                         capture("list-end")
                         settings.destroy()
                         pump(900)
                     } finally {
-                        apply(original)
+                        if (!preview) apply(original)
+                    }
+                    if (preview) {
+                        check(sampled > 5 && changed == 0)
+                        result.putInt("frames", frames)
+                        return@run
                     }
                     result.putFloat("restored", session.scale)
                 }
@@ -117,6 +142,42 @@ class PlasmaTest : Instrumentation() {
                 capture("desktop")
                 tap(40, h - 35)
                 capture("menu")
+                if (preview) {
+                    check(WaylandBridge.bufferType() == 2)
+                    tap(w - 120, 140)
+                    val test = File(PlasmaProfile.root(targetContext, true), "tmp/Input.qml")
+                    test.writeText("""
+                        import QtQuick
+                        Window {
+                            visible: true
+                            visibility: Window.FullScreen
+                            color: "#305080"
+                            TextInput {
+                                anchors.fill: parent
+                                font.pixelSize: 48
+                                color: "white"
+                                onTextChanged: console.log("typed", text.length)
+                            }
+                        }
+                    """.trimIndent())
+                    val input = session.launch("qml6", "/tmp/Input.qml")
+                    pump(2400)
+                    check(input.isAlive)
+                    tap(w / 2, 225)
+                    pump(5200)
+                    capture("keyboard")
+                    session.launch("dbus-send", "--session", "--print-reply","--dest=org.kde.KWin",
+                        "/VirtualKeyboard","org.freedesktop.DBus.Properties.GetAll",
+                        "string:org.kde.kwin.VirtualKeyboard", report = "keyboard")
+                    tap(100, 830)
+                    tap(290, 830)
+                    capture("typed")
+                    input.destroy()
+                    test.delete()
+                    check("typed " in File(dir, "qml6.log").readText()) { "Plasma Keyboard did not type" }
+                    result.putInt("frames", frames)
+                    return@run
+                }
                 tap(px(120), h - px(475))
                 capture("apps")
                 tap(40, h - 35)

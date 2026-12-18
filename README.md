@@ -126,7 +126,7 @@ QEMU_AARCH64="$PWD/build/usr/bin/qemu-aarch64" tools/desktop-check.sh
 
 ## M3c · Plasma 6 桌面
 
-横屏点「Plasma 6 · 桌面」，等待底部面板出现。点左下角启动器，在 Favorites 或 All Applications 中选择「天光」，点「切换至白昼」，再点右上角「返回桌面」。当前菜单为英文。用 Android 返回键退出会话，原终端与 M3a 入口仍可独立使用。
+横屏点「Plasma 6.3.6 · 桌面」，等待底部面板出现。点左下角启动器，在 Favorites 或 All Applications 中选择「天光」，点「切换至白昼」，再点右上角「返回桌面」。当前菜单为英文。用 Android 返回键退出会话，原终端与 M3a 入口仍可独立使用。
 
 没有外接键盘时，点桌面右上角「键盘」展开 Android 端的美式键盘，点击需要输入的窗口。Shift、Ctrl 和 Alt 点亮后仅对下一键生效，可组合使用。支持字母、数字、常用符号、方向键、Tab、Esc 等。点「收起键盘」恢复画面大小。暂未支持中文输入、长按连发和自动弹出。当前系统仍是 Plasma 6.3.6，未安装 Plasma Keyboard。
 
@@ -269,3 +269,20 @@ python3 tests/device.py "$ANDROID_SERIAL" --runs 3
 引入 /dev/shm 映射后曾出现 Bash 退出 126。Debian Bash 提供自己的 getenv 和 setenv，NativeGuest 在写入绑定缓存前需要先读取启动器路径。调整 runtime/nativeguest/hook/setup.c 的初始化顺序后，主机和真机都恢复正常。保留带映射的普通用户子进程测试作为回归用例。
 
 平板报告 HUAWEI M-Pencil 3 和 huawei,ts_pen。系统声明压力范围 0～1，底层压力轴 0～16384，TiltX/Y 为 ±90°。这些是设备声明范围，用户已在目标设备上确认诊断页试写正常。嵌套 Wayland 转发仍待验证。
+
+## Plasma 6.8.4 独立实验桌面
+
+在已构建并安装 debug APK 的 DBY2-W00 上，退出桌面后执行以下命令。预留约 3 GiB 平板空间。传输时保持 ADB 连接。
+
+```sh
+tools/prepare-plasma.sh plasma68
+tools/install-plasma68.sh "$SERIAL"
+adb -s "$SERIAL" shell am instrument -w -e preview 68 org.celestia.estoile/.PlasmaTest
+```
+
+重新打开应用后选择「Plasma 6.8.4 · 实验」。实验入口默认 100%，勾选下方复选框后下次启动为 125%。嵌套 KWin 6.8 根据宿主提供的 wp_fractional_scale_v1 设定比例，KDE 内的缩放滑块不会改变宿主比例。触摸支持 Wayland 文本输入的控件时由 KWin 调起 Plasma Keyboard。顶部的应用键盘仍可手动使用。退出后可切回「Plasma 6.3.6 · 桌面」。
+
+- 实验目录为 `files/m3/plasma68`，使用独立的 home、D-Bus 和 Wayland 套接字。日志在 `cache/plasma68`。这是基于 trixie-slim 展开 sid 和 experimental 软件包的运行时快照，dpkg 数据库只反映底包，请勿在其中用 APT 升级。终端和原桌面的软件源保持不变。
+- `desktop/plasma68.lock` 固定 arm64 软件包的 SHA256 与镜像路径。维护者可用 `tools/resolve-plasma68.sh` 在主机 QEMU 下重新解析签名索引，输出到 `build/k68/plasma.lock`。滚动仓库可能移除旧包，需保留已验证的 `build/k68/debs` 缓存。更新 KWin 时检查 `compositor/kgsl68.c` 依赖的 C++ 符号。
+- 本轮先移植桌面、系统设置与键盘。尚未迁入日用应用和旧版压感模块，手写笔按指针处理。KWin 使用 Zink / Turnip，经单个线性 DMA-BUF 复制到 Android Bitmap。宿主仅支持全尺寸主图层与固定横屏，不支持指针锁定、叠加层和 GPU 热插拔。
+- 在上面的测试命令中加 `-e scale yes` 可单独以 125% 启动，移动指针并滚动系统设置，不改启动器偏好。测试会重启应用。固定背景采样只检查 KWin 输出，最终显示还需观察 Android 屏幕。

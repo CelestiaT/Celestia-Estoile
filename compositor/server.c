@@ -11,6 +11,12 @@ static struct wl_display *display;
 static struct wl_client *owner;
 static Resource *surface, *xdg, *top, *pointer, *touch, *keyboard, *buffer, *callback;
 static struct wl_listener gone, in_use;
+static int nested;
+static int logical_width;
+static void geometry(ARGS, int32_t x, int32_t y, int32_t w, int32_t h) {
+    if (nested && w > 0 && h > 0) logical_width = w;
+}
+JNI(logicalWidth)(JNIEnv *e, jobject self) { return logical_width; }
 static Resource *sampling, *cursor;
 static int width, height, keyfd, configured, dirty, focused;
 static uint32_t serial;
@@ -64,7 +70,14 @@ JNI(release)(JNIEnv *e, jobject self) {
     end_sampling(NULL, NULL);
     return 0;
 }
+static void region(ARGS, Resource *r);
+static void ignore_rect(ARGS, int32_t x, int32_t y, int32_t w, int32_t h);
+#include "nested68.h"
 static void attach(ARGS, Resource *next, int32_t x, int32_t y) {
+    if (nested && (!next || next == pixel)) {
+        if (next) wl_buffer_send_release(next);
+        return;
+    }
     if (resource == cursor) {
         // Android owns the visible pointer. Never retain a nested cursor image.
         if (next) wl_buffer_send_release(next);
@@ -104,11 +117,12 @@ static void pointer_frame(void) {
         wl_pointer_send_frame(pointer);
 }
 static void commit(ARGS) {
-    if (resource == cursor) return;
+    if (resource == cursor || (nested && resource != surface)) return;
     struct wl_array empty = {0};
     if (!serial && top && xdg) {
         serial = next_serial();
-        xdg_toplevel_send_configure(top, width, height, &empty);
+        xdg_toplevel_send_configure(top, (width*120 + preferred_scale/2)/preferred_scale,
+                                    (height*120 + preferred_scale/2)/preferred_scale, &empty);
         xdg_surface_send_configure(xdg, serial);
     }
     // This host displays one fixed-size output in physical pixels. KWin
@@ -183,7 +197,7 @@ static void commit(ARGS) {
     if (dirty) have_frame = last_kind == 1;
     left = width; upper = height;
     right = lower = 0;
-    if (callback) committed = 1;
+    if (callback || present) committed = 1;
 }
 static void region(ARGS, Resource *r) {}
 static void scale(ARGS, int32_t value) {
@@ -207,21 +221,22 @@ static const struct wl_surface_interface surface_ops = {
     .set_buffer_scale=scale, .set_buffer_transform=transform
 };
 static void make_surface(ARGS, uint32_t id) {
-    make_version(client,id,&wl_surface_interface,&surface_ops,surface ? &cursor : &surface,
+    make_version(client,id,&wl_surface_interface,&surface_ops,surface ? (nested ? NULL : &cursor) : &surface,
                  wl_resource_get_version(resource));
 }
 static const struct wl_compositor_interface compositor_ops = {.create_surface=make_surface,.create_region=make_region};
 
 static void title(ARGS, const char *s) {}
 static const struct xdg_toplevel_interface top_ops = {
-    .destroy=destroy, .set_title=title, .set_app_id=title
+    .destroy=destroy, .set_title=title, .set_app_id=title,
+    .set_fullscreen=region, .unset_fullscreen=noop, .set_max_size=position, .set_min_size=position
 };
 static void toplevel(ARGS, uint32_t id) {
     create(client, id, &xdg_toplevel_interface, &top_ops, &top);
 }
 static void ack(ARGS, uint32_t value) { configured = serial && serial == value; }
 static const struct xdg_surface_interface xdg_ops = {
-    .destroy=destroy, .get_toplevel=toplevel, .ack_configure=ack, .set_window_geometry=ignore_rect
+    .destroy=destroy, .get_toplevel=toplevel, .ack_configure=ack, .set_window_geometry=geometry
 };
 static void role(ARGS, uint32_t id, Resource *r) {
     if (r != surface) wl_client_post_implementation_error(client, "unknown surface");
@@ -271,7 +286,9 @@ JNI(close)(JNIEnv *e, jobject self) {
     owner = NULL;
     return 0;
 }
-JNI(open)(JNIEnv *e, jobject self, jstring path, jint w, jint h, jint fd) {
+JNI(open)(JNIEnv *e, jobject self, jstring path, jint w, jint h, jint fd, jlong device, jint scale120) {
+    preferred_scale = scale120;
+    nested = device != 0; logical_width = w;
     width = w; height = h; keyfd = fd;
     current_scale = pending_scale = 1;
     serial = configured = focused = committed = have_frame = 0;
@@ -279,7 +296,7 @@ JNI(open)(JNIEnv *e, jobject self, jstring path, jint w, jint h, jint fd) {
     display = wl_display_create();
     if (!display || wl_display_init_shm(display) || !publish(&wl_compositor_interface) ||
         !publish(&xdg_wm_base_interface) || !publish(&wl_seat_interface) ||
-        !publish_dma(display, w, h, &owner)) return -1;
+        (nested && !publish_nested()) || !publish_dma(display, w, h, &owner, fd, device)) return -1;
     const char *name = (*e)->GetStringUTFChars(e, path, NULL);
     if (!name) return -1;
     int result = wl_display_add_socket(display, name);
@@ -288,6 +305,12 @@ JNI(open)(JNIEnv *e, jobject self, jstring path, jint w, jint h, jint fd) {
 }
 JNI(step)(JNIEnv *e, jobject self, jobject dst, jint time, jint timeout) {
     // The previous frame has been submitted to Android before the next step.
+    if (present && committed) {
+        uint32_t ms = time;
+        wp_presentation_feedback_send_presented(present,0,ms/1000,(ms%1000)*1000000,
+                                               16666667,0,++sequence,0);
+        wl_resource_destroy(present);
+    }
     if (committed && callback) {
         wl_callback_send_done(callback, time);
         wl_resource_destroy(callback);

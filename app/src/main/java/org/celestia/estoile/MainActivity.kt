@@ -99,14 +99,26 @@ class MainActivity : Activity() {
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
             }
         })
-        panel.addView(Button(this).apply {
-            text = "Plasma 6 · 桌面"
+        fun desktopButton(preview68: Boolean) = Button(this).apply {
+            text = if (preview68) "Plasma 6.8.4 · 实验" else "Plasma 6.3.6 · 桌面"
             setOnClickListener {
                 startActivity(android.content.Intent(this@MainActivity, WaylandActivity::class.java)
-                    .putExtra("kwin", true).putExtra("plasma", true)
+                    .putExtra("kwin", true).putExtra("plasma", true).putExtra("preview68", preview68)
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
             }
-        })
+        }
+        panel.addView(desktopButton(false))
+        if (File(filesDir, "m3/plasma68/.ready").isFile) {
+            panel.addView(desktopButton(true))
+            panel.addView(android.widget.CheckBox(this).apply {
+                text = "6.8 下次启动使用 125% 缩放"
+                isChecked = PlasmaProfile.previewScale(context) == 150
+                setOnCheckedChangeListener { _, checked ->
+                    context.getSharedPreferences("plasma", MODE_PRIVATE).edit()
+                        .putBoolean("large68", checked).apply()
+                }
+            })
+        }
         panel.addView(Button(this).apply {
             fun title() {
                 val w = PlasmaProfile.width(context)

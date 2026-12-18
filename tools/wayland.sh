@@ -17,11 +17,20 @@ imports() {
         printf '.global %s\n.type %s, %%function\n%s: ret\n' "$symbol" "$symbol" "$symbol"
     done | guest-gcc -shared -nostdlib -Wl,-soname,"$libname.so" -x assembler - -o "$stubs/$libname.so"
 }
+guest-gcc -shared -fPIC -O2 -Wall -Werror compositor/kgsl68.c -o "$assets/kgsl68.so"
+protocols=()
+for path in staging/fractional-scale/fractional-scale-v1 stable/presentation-time/presentation-time stable/viewporter/viewporter staging/single-pixel-buffer/single-pixel-buffer-v1 unstable/pointer-constraints/pointer-constraints-unstable-v1; do
+    xml=$1/usr/share/wayland-protocols/$path.xml
+    base=$1/${path##*/}
+    wayland-scanner server-header "$xml" "$base.h"
+    wayland-scanner private-code "$xml" "$base.c"
+    protocols+=("$base.c")
+done
 imports libc fcntl mmap munmap ioctl strcmp memset memcpy malloc calloc free close lseek fstat
 imports libjnigraphics AndroidBitmap_lockPixels AndroidBitmap_unlockPixels
 guest-gcc "${common[@]}" -O3 -ffreestanding -fPIC -shared -ffixed-x18 -fno-stack-protector -fno-builtin -nostdlib \
     -Wl,-z,defs,--allow-shlib-undefined,-z,noexecstack,-z,max-page-size=16384,-soname,libestoilewayland.so \
-    -Icompositor/android -I"$jdk/include" -I"$jdk/include/linux" compositor/server.c compositor/dmabuf.c compositor/protocol/linux-dmabuf-v1-protocol.c "$stubs/libc.so" \
+    -Icompositor/android -I"$1" "${protocols[@]}" -I"$jdk/include" -I"$jdk/include/linux" compositor/server.c compositor/dmabuf.c compositor/protocol/linux-dmabuf-v1-protocol.c "$stubs/libc.so" \
     -Lapp/src/main/jniLibs/arm64-v8a -lwayland-server "$stubs/libjnigraphics.so" -o "$jni/libestoilewayland.so"
 xml=$1/usr/share/wayland-protocols/stable/tablet/tablet-v2.xml
 wayland-scanner client-header "$xml" "$1/usr/include/tablet-client.h"
