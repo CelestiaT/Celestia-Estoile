@@ -114,3 +114,11 @@ Android EGL 未报告 EGL_EXT_image_dma_buf_import。Android Vulkan 报告 VK_KH
 DBY2-W00 的 Android gralloc 分配 RGBA8 HardwareBuffer。当前诊断使用 CPU_WRITE_OFTEN、GPU_SAMPLED_IMAGE 和 GPU_COLOR_OUTPUT。native handle 的第一个文件描述符只作为这台设备的候选数据平面，不能假定其他布局或 ROM 也适用。Android 先写入已知图案，Debian 逐像素核对并检查分配长度、行距、偏移和可导入内存类型后才执行 Vulkan 导入。绘制期间不需要 CPU 搬运成品帧。诊断仍包含初始化和回读开销。
 
 下一步 M2c-3 要区分两种分配方向。普通 Wayland 客户端通过 linux-dmabuf 提交自己分配的缓冲区。先收窄到已验证的单平面线性格式，检查尺寸、修饰符、同步和释放，保留行拷贝及 wl_shm 路径。Android 反向分配则要求生产者能够使用指定的外部缓冲区。需另外验证缓冲池、消费者完成信号和 KWin 输出端的接入方式。当前三帧串行回读只能验证单块内存的复用，不能代替持续合成与显示端释放测试。
+
+## 10. M2c-3 单窗口连续呈现与 M2c-4 入口
+
+Android 外层服务在本地 wayland-0 提供 zwp_linux_dmabuf_v1 版本 3，受控客户端使用 DRM_FORMAT_ABGR8888、显式 LINEAR、单平面和当前窗口尺寸。当前测试无透明合成。服务端检查描述符、偏移、行距、长度与格式，支持异步 create 和 create_immed。客户端按三块缓冲区轮换，等待 Vulkan fence 后提交，分别等待帧回调和 wl_buffer.release。测试同时覆盖条件不满足时的普通文件拒绝。
+
+兼容路径对 Debian 分配的线性 DMA-BUF 做 CPU 同步读取。反向分配路径在协议之外增加 Android 端缓冲池握手。服务端按设备号及 inode 匹配池中对象，使用 EGLImage 在 GLES 中采样，glFinish 后才允许重写。该握手仅在配套客户端中实现。普通 Wayland 客户端不能自动共享这个缓冲池。目标机的特殊布局、阻塞等待及应用后台行为均需在集成 KWin 时复查。
+
+M2c-4 先验证 Debian Zink 在 Turnip 上创建真实 OpenGL 上下文并核实渲染器与像素。随后测试 Mesa Wayland WSI 的格式选择与同步需求。检查客户端需要的 wl_output、wl_surface 版本、格式和 EGL 扩展，再按实测补充。当前波纹动画由 Vulkan 客户端手动提交，不作为 Mesa WSI 或 KWin 已经运行的证据。

@@ -1,5 +1,6 @@
 // Single-window protocol probe. Only the Wayland worker calls these functions.
 #include <jni.h>
+#include "dmabuf.h"
 #include <wayland-server.h>
 #include "xdg-shell-server-protocol.h"
 
@@ -9,9 +10,11 @@ typedef struct wl_resource Resource;
 static struct wl_display *display;
 static struct wl_client *owner;
 static Resource *surface, *xdg, *top, *pointer, *touch, *keyboard, *buffer, *callback;
-static struct wl_listener gone;
+static struct wl_listener gone, in_use;
+static Resource *sampling;
 static int width, height, keyfd, configured, dirty, focused;
-static uint32_t serial, now;
+static uint32_t serial;
+static int committed;
 // Valid only for the duration of step().
 static JNIEnv *env;
 static jobject bitmap;
@@ -45,6 +48,18 @@ static void forget(struct wl_listener *listener, void *data) {
     if (buffer) wl_list_remove(&gone.link);
     buffer = NULL;
 }
+static void end_sampling(struct wl_listener *listener, void *data) {
+    if (sampling) wl_list_remove(&in_use.link);
+    sampling = NULL;
+}
+JNI(registerSlot)(JNIEnv *e, jobject self, jint slot, jint fd) {
+    return register_slot(slot, fd);
+}
+JNI(release)(JNIEnv *e, jobject self) {
+    if (sampling) wl_buffer_send_release(sampling);
+    end_sampling(NULL, NULL);
+    return 0;
+}
 static void attach(ARGS, Resource *next, int32_t x, int32_t y) {
     forget(NULL, NULL);
     buffer = next;
@@ -65,40 +80,58 @@ static void commit(ARGS) {
     }
     if (buffer) {
         struct wl_shm_buffer *b = wl_shm_buffer_get(buffer);
-        if (!configured || !b || wl_shm_buffer_get_width(b) != width ||
+        if (!configured || (b && (wl_shm_buffer_get_width(b) != width ||
             wl_shm_buffer_get_height(b) != height || wl_shm_buffer_get_stride(b) != width*4 ||
-            wl_shm_buffer_get_format(b) != WL_SHM_FORMAT_XRGB8888) {
+            wl_shm_buffer_get_format(b) != WL_SHM_FORMAT_XRGB8888))) {
             wl_client_post_implementation_error(client, "expected configured XRGB8888 frame");
             return;
         }
-        void *out;
-        if (AndroidBitmap_lockPixels(env, bitmap, &out)) {
-            wl_client_post_implementation_error(client, "bitmap lock failed");
-            return;
+        int slot = dma_slot(buffer);
+        if (slot >= 0) {
+            if (sampling) {
+                wl_client_post_implementation_error(client, "pending texture read");
+                return;
+            }
+            sampling = buffer;
+            in_use.notify = end_sampling;
+            wl_resource_add_destroy_listener(sampling, &in_use);
+            forget(NULL, NULL);
+            dirty = 2 + slot;
+        } else {
+            void *out;
+            if (!bitmap || AndroidBitmap_lockPixels(env, bitmap, &out)) {
+                wl_client_post_implementation_error(client, "bitmap lock failed");
+                return;
+            }
+            if (!b) {
+                if (copy_dma(buffer, out)) {
+                    AndroidBitmap_unlockPixels(env, bitmap);
+                    wl_client_post_implementation_error(client, "DMA-BUF read failed");
+                    return;
+                }
+            } else {
+                wl_shm_buffer_begin_access(b);
+                const uint32_t *src = wl_shm_buffer_get_data(b);
+                uint32_t *restrict dst = out;
+                // Wayland XRGB8888 (little-endian BGRA) to Android RGBA_8888.
+                for (int i = 0; i < width*height; ++i) {
+                    uint32_t v = src[i];
+                    dst[i] = 0xff000000u | ((v & 255) << 16) | (v & 0xff00) | ((v >> 16) & 255);
+                }
+                wl_shm_buffer_end_access(b);
+            }
+            AndroidBitmap_unlockPixels(env, bitmap);
+            wl_buffer_send_release(buffer);
+            forget(NULL, NULL);
+            dirty = 1;
         }
-        wl_shm_buffer_begin_access(b);
-        const uint32_t *src = wl_shm_buffer_get_data(b);
-        uint32_t *restrict dst = out;
-        // Wayland XRGB8888 (little-endian BGRA) to Android RGBA_8888.
-        for (int i = 0; i < width*height; ++i) {
-            uint32_t v = src[i];
-            dst[i] = 0xff000000u | ((v & 255) << 16) | (v & 0xff00) | ((v >> 16) & 255);
-        }
-        wl_shm_buffer_end_access(b);
-        AndroidBitmap_unlockPixels(env, bitmap);
-        wl_buffer_send_release(buffer);
-        forget(NULL, NULL);
-        dirty = 1;
         if (!focused) {
             if (pointer) wl_pointer_send_enter(pointer, next_serial(), surface, 0, 0);
             if (keyboard) wl_keyboard_send_enter(keyboard, next_serial(), surface, &empty);
             focused = 1;
         }
     }
-    if (callback) {
-        wl_callback_send_done(callback, now);
-        wl_resource_destroy(callback);
-    }
+    if (callback) committed = 1;
 }
 static const struct wl_surface_interface surface_ops = {
     .destroy=destroy, .attach=attach, .damage=damage, .frame=frame, .commit=commit
@@ -152,6 +185,7 @@ static int publish(const struct wl_interface *type) {
 JNI(close)(JNIEnv *e, jobject self) {
     if (display) {
         forget(NULL, NULL);
+        end_sampling(NULL, NULL);
         wl_display_destroy_clients(display);
         wl_display_destroy(display);
     }
@@ -161,11 +195,12 @@ JNI(close)(JNIEnv *e, jobject self) {
 }
 JNI(open)(JNIEnv *e, jobject self, jstring path, jint w, jint h, jint fd) {
     width = w; height = h; keyfd = fd;
-    serial = configured = focused = 0;
+    serial = configured = focused = committed = 0;
     gone.notify = forget;
     display = wl_display_create();
     if (!display || wl_display_init_shm(display) || !publish(&wl_compositor_interface) ||
-        !publish(&xdg_wm_base_interface) || !publish(&wl_seat_interface)) return -1;
+        !publish(&xdg_wm_base_interface) || !publish(&wl_seat_interface) ||
+        !publish_dma(display, w, h, &owner)) return -1;
     const char *name = (*e)->GetStringUTFChars(e, path, NULL);
     if (!name) return -1;
     int result = wl_display_add_socket(display, name);
@@ -173,7 +208,13 @@ JNI(open)(JNIEnv *e, jobject self, jstring path, jint w, jint h, jint fd) {
     return result;
 }
 JNI(step)(JNIEnv *e, jobject self, jobject dst, jint time, jint timeout) {
-    env = e; bitmap = dst; now = time; dirty = 0;
+    // The previous frame has been submitted to Android before the next step.
+    if (committed && callback) {
+        wl_callback_send_done(callback, time);
+        wl_resource_destroy(callback);
+    }
+    committed = 0;
+    env = e; bitmap = dst; dirty = 0;
     wl_display_flush_clients(display);
     int rc = wl_event_loop_dispatch(wl_display_get_event_loop(display), timeout);
     bitmap = NULL; env = NULL;

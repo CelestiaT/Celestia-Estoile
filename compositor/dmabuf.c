@@ -1,0 +1,161 @@
+// linux-dmabuf v3, single opaque RGBA plane, explicit DRM_FORMAT_MOD_LINEAR.
+#include "dmabuf.h"
+#include "linux-dmabuf-v1-server-protocol.h"
+#include <linux/dma-buf.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <string.h>
+
+#define ABGR8888 0x34324241u
+#define ARGS struct wl_client *client, struct wl_resource *resource
+#define ERROR(type) ZWP_LINUX_BUFFER_PARAMS_V1_ERROR_##type
+
+struct plane {
+    int fd, used, slot;
+    uint32_t stride, offset;
+    size_t length;
+    void *base;
+};
+static int width, height;
+static struct wl_client **owner;
+static void destroy(ARGS) { wl_resource_destroy(resource); }
+static const struct wl_buffer_interface buffer_ops = { .destroy = destroy };
+
+// For our own pool only, match the underlying allocation, never the FD number.
+static struct stat identity[3];
+static int count;
+int register_slot(int slot, int fd) {
+    if (slot != count || slot >= 3 || fstat(fd, &identity[slot])) return -1;
+    for (int i = 0; i < slot; i++)
+        if (identity[i].st_dev == identity[slot].st_dev &&
+            identity[i].st_ino == identity[slot].st_ino) return -1;
+    count++;
+    return 0;
+}
+int dma_slot(struct wl_resource *buffer) {
+    if (!wl_resource_instance_of(buffer, &wl_buffer_interface, &buffer_ops)) return -1;
+    struct plane *p = wl_resource_get_user_data(buffer);
+    return p->slot;
+}
+
+static void dispose(struct wl_resource *r) {
+    struct plane *p = wl_resource_get_user_data(r);
+    if (p->base) munmap(p->base, p->length);
+    if (p->fd >= 0) close(p->fd);
+    free(p);
+}
+
+static int sync_read(int fd, uint64_t phase) {
+    struct dma_buf_sync s = { .flags = phase | DMA_BUF_SYNC_READ };
+    return ioctl(fd, DMA_BUF_IOCTL_SYNC, &s);
+}
+
+int copy_dma(struct wl_resource *buffer, void *pixels) {
+    if (!wl_resource_instance_of(buffer, &wl_buffer_interface, &buffer_ops)) return -1;
+    struct plane *p = wl_resource_get_user_data(buffer);
+    if (sync_read(p->fd, DMA_BUF_SYNC_START)) return -1;
+    for (int y = 0; y < height; y++)
+        memcpy((char *)pixels + y*width*4, (char *)p->base + p->offset + y*p->stride, width*4);
+    return sync_read(p->fd, DMA_BUF_SYNC_END);
+}
+
+static void add(ARGS, int fd, uint32_t index, uint32_t offset, uint32_t stride,
+                uint32_t hi, uint32_t lo) {
+    struct plane *p = wl_resource_get_user_data(resource);
+    int error = -1;
+    if (p->used) error = ERROR(ALREADY_USED);
+    else if (index) error = ERROR(PLANE_IDX);
+    else if (p->fd >= 0) error = ERROR(PLANE_SET);
+    else if (hi || lo) error = ERROR(INVALID_FORMAT);
+    if (error >= 0) {
+        close(fd);
+        wl_resource_post_error(resource, error, "expected one linear plane");
+        return;
+    }
+    p->fd = fd;
+    p->offset = offset;
+    p->stride = stride;
+}
+
+static void make_buffer(ARGS, uint32_t id, int w, int h, uint32_t format, uint32_t flags) {
+    struct plane *p = wl_resource_get_user_data(resource);
+    int error = -1;
+    if (p->used) error = ERROR(ALREADY_USED);
+    else if (p->fd < 0) error = ERROR(INCOMPLETE);
+    else if (w != width || h != height) error = ERROR(INVALID_DIMENSIONS);
+    else if (format != ABGR8888 || flags) error = ERROR(INVALID_FORMAT);
+    if (error >= 0) {
+        wl_resource_post_error(resource, error, "unsupported buffer parameters");
+        return;
+    }
+    p->used = 1;
+    uint64_t end = p->offset + (uint64_t)(h-1)*p->stride + w*4;
+    off_t bytes = lseek(p->fd, 0, SEEK_END);
+    if (bytes < 0 || end > (uint64_t)bytes || end > 64*1024*1024 || p->stride < (unsigned)w*4) {
+        wl_resource_post_error(resource, ERROR(OUT_OF_BOUNDS), "plane outside allocation");
+        return;
+    }
+    p->slot = -1;
+    if (count) {
+        struct stat info;
+        if (fstat(p->fd, &info) || p->offset || p->stride != (unsigned)w*4) goto failed;
+        for (int i = 0; i < count; i++)
+            if (info.st_dev == identity[i].st_dev && info.st_ino == identity[i].st_ino)
+                p->slot = i;
+        if (p->slot < 0) goto failed;
+    } else {
+        // Verify DMA-BUF sync before mapping. Never access a client-provided plain file.
+        if (lseek(p->fd, 0, SEEK_SET) < 0 || sync_read(p->fd, DMA_BUF_SYNC_START) ||
+            sync_read(p->fd, DMA_BUF_SYNC_END)) goto failed;
+        void *base = mmap(NULL, end, PROT_READ, MAP_SHARED, p->fd, 0);
+        if (base == MAP_FAILED) goto failed;
+        p->base = base;
+        p->length = end;
+    }
+    struct plane *storage = malloc(sizeof(*storage));
+    if (!storage) { wl_client_post_no_memory(client); return; }
+    struct wl_resource *r = wl_resource_create(client, &wl_buffer_interface, 1, id);
+    if (!r) { free(storage); wl_client_post_no_memory(client); return; }
+    *storage = *p;
+    p->fd = -1;
+    p->base = NULL;
+    wl_resource_set_implementation(r, &buffer_ops, storage, dispose);
+    if (!id) zwp_linux_buffer_params_v1_send_created(resource, r);
+    return;
+failed:
+    if (id) wl_resource_post_error(resource, ERROR(INVALID_WL_BUFFER), "DMA-BUF import failed");
+    else zwp_linux_buffer_params_v1_send_failed(resource);
+}
+
+static void create(ARGS, int w, int h, uint32_t fmt, uint32_t flags) {
+    make_buffer(client, resource, 0, w, h, fmt, flags);
+}
+static const struct zwp_linux_buffer_params_v1_interface params_ops = {
+    .destroy=destroy, .add=add, .create=create, .create_immed=make_buffer
+};
+static void params(ARGS, uint32_t id) {
+    struct plane *p = calloc(1, sizeof(*p));
+    if (!p) { wl_client_post_no_memory(client); return; }
+    p->fd = -1;
+    struct wl_resource *r = wl_resource_create(client, &zwp_linux_buffer_params_v1_interface,
+                                               wl_resource_get_version(resource), id);
+    if (!r) { free(p); wl_client_post_no_memory(client); return; }
+    wl_resource_set_implementation(r, &params_ops, p, dispose);
+}
+static const struct zwp_linux_dmabuf_v1_interface ops = { .destroy=destroy, .create_params=params };
+static void bind_dma(struct wl_client *c, void *data, uint32_t version, uint32_t id) {
+    if (!*owner) *owner = c;
+    if (*owner != c) { wl_client_post_implementation_error(c, "single client only"); return; }
+    struct wl_resource *r = wl_resource_create(c, &zwp_linux_dmabuf_v1_interface, version, id);
+    if (!r) { wl_client_post_no_memory(c); return; }
+    wl_resource_set_implementation(r, &ops, NULL, NULL);
+    if (version >= 3) zwp_linux_dmabuf_v1_send_modifier(r, ABGR8888, 0, 0);
+    else zwp_linux_dmabuf_v1_send_format(r, ABGR8888);
+}
+int publish_dma(struct wl_display *display, int w, int h, struct wl_client **client) {
+    width = w; height = h; owner = client; count = 0;
+    return wl_global_create(display, &zwp_linux_dmabuf_v1_interface, 3, NULL, bind_dma) != NULL;
+}

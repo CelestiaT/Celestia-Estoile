@@ -14,25 +14,29 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
 import kotlin.math.min
 
-private object WaylandBridge {
+internal object WaylandBridge {
     init {
         System.loadLibrary("ffi")
         System.loadLibrary("wayland-server")
         System.loadLibrary("estoilewayland")
     }
     external fun open(path: String, width: Int, height: Int, fd: Int): Int
-    external fun step(bitmap: Bitmap, time: Int, timeout: Int): Int
+    external fun step(bitmap: Bitmap?, time: Int, timeout: Int): Int
     external fun input(kind: Int, x: Int, y: Int, code: Int, time: Int): Int
+    external fun registerSlot(slot: Int, fd: Int): Int
+    external fun release(): Int
     external fun close(): Int
 }
 
 class WaylandActivity : Activity(), SurfaceHolder.Callback {
     companion object {
-        private const val W = 1200
-        private const val H = 750
         private const val TAG = "EstoileWayland"
         private val worker = Executors.newSingleThreadExecutor()
     }
+    private val pool by lazy { intent.getBooleanExtra("pool", false) }
+    private val dma by lazy { pool || intent.getBooleanExtra("dma", false) }
+    private val W get() = if (dma) 1280 else 1200
+    private val H get() = if (dma) 800 else 750
     private val queue = ConcurrentLinkedQueue<() -> Unit>()
     private val lock = Any()
     private var output: SurfaceHolder? = null
@@ -60,8 +64,10 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         val view = SurfaceView(this)
         view.isFocusableInTouchMode = true
         view.holder.addCallback(this)
-        view.setOnTouchListener { _, event -> handle(event) }
-        view.setOnHoverListener { _, event -> handle(event) }
+        if (!dma) {
+            view.setOnTouchListener { _, event -> handle(event) }
+            view.setOnHoverListener { _, event -> handle(event) }
+        }
         column.addView(view, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(column)
         view.requestFocus()
@@ -72,6 +78,14 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                 Log.e(TAG, "session failed", error)
                 runOnUiThread { status.text = "Wayland 启动失败 · ${error.message}" }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        if (pool != intent.getBooleanExtra("pool", false) || (!pool && dma != intent.getBooleanExtra("dma", false))) {
+            setIntent(intent)
+            recreate()
         }
     }
 
@@ -153,6 +167,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (dma) return super.dispatchKeyEvent(event)
         val code = when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> 105
             KeyEvent.KEYCODE_DPAD_RIGHT -> 106
@@ -170,13 +185,17 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         val root = File(filesDir, "trixie")
         val runtime = File(root, "run/estoile").apply { mkdirs() }
         Os.chmod(runtime.path, 448) // 0700
-        val dir = File(cacheDir, "wayland").apply { mkdirs() }
-        for (name in listOf("target", "libwayland-client.so.0", "libffi.so.8")) {
+        val dir = File(cacheDir, if (dma) "present" else "wayland").apply { mkdirs() }
+        if (dma) {
+            GpuProbe.extract(this, dir)
+            File(dir, "turnip.json").writeText(
+                """{"file_format_version":"1.0.0","ICD":{"library_path":"$dir/turnip.so","api_version":"1.4.0"}}""")
+        } else for (name in listOf("target", "libwayland-client.so.0", "libffi.so.8")) {
             assets.open("wayland/$name").use { source ->
                 File(dir, name).outputStream().use { source.copyTo(it) }
             }
         }
-        val program = File(dir, "target")
+        val program = File(dir, if (dma) "gpu-probe" else "target")
         check(program.setExecutable(true))
         val lib = File(root, "usr/lib/aarch64-linux-gnu")
         val ld = File(lib, "ld-linux-aarch64.so.1")
@@ -184,11 +203,13 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         val log = File(dir, "client.log")
         val builder = ProcessBuilder(exec.path, ld.path, ld.path, "--library-path",
             "$dir:$lib:$root/usr/lib", "--argv0", program.name, program.path)
+        if (dma) builder.command().add(if (pool) "--pool" else "--wayland")
         builder.directory(dir).redirectErrorStream(true).redirectOutput(log)
         builder.environment().apply {
             clear()
             for (entry in shell.env) put(entry.substringBefore('='), entry.substringAfter('='))
             put("DDNATV_REAL_EXE", program.path)
+            if (dma) put("VK_DRIVER_FILES", "$dir/turnip.json")
             put("PWD", dir.path)
             put("XDG_RUNTIME_DIR", "/run/estoile")
             put("WAYLAND_DISPLAY", "wayland-0")
@@ -197,15 +218,69 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
             val bridge = WaylandBridge
             try {
                 check(bridge.open("$runtime/wayland-0", W, H, fd.fd) == 0) { "wayland-0" }
-                val client = builder.start()
+                val name = "estoile-${java.util.UUID.randomUUID()}"
+                val buffers = mutableListOf<android.hardware.HardwareBuffer>()
+                val socket = if (pool) android.net.LocalServerSocket(name) else null
                 try {
-                    render(client, log)
+                    if (pool) builder.environment()["ESTOILE_FRAME_SOCKET"] = name
+                    val client = builder.start()
+                    try {
+                        if (socket != null) {
+                            DmaFrame.sendPool(socket, buffers)
+                            renderPool(client, log, buffers)
+                        } else render(client, log)
+                    } finally {
+                        client.destroyForcibly().waitFor()
+                    }
                 } finally {
-                    client.destroyForcibly().waitFor()
+                    socket?.close()
+                    buffers.forEach { it.close() }
                 }
             } finally {
                 bridge.close()
             }
+        }
+    }
+
+    private fun renderPool(client: Process, log: File, buffers: List<android.hardware.HardwareBuffer>) {
+        var screen: PoolDisplay? = null
+        var ready = false
+        val deadline = SystemClock.uptimeMillis() + 10000
+        try {
+            while (!stopped) {
+                check(client.isAlive) { log.readText().takeLast(160) }
+                check(ready || SystemClock.uptimeMillis() < deadline) { "AHB 首帧超时" }
+                if (synchronized(lock) { output == null }) {
+                    screen?.close()
+                    screen = null
+                    Thread.sleep(40)
+                    continue
+                }
+                val frame = WaylandBridge.step(null, SystemClock.uptimeMillis().toInt(), 16)
+                if (frame == 0) continue
+                check(frame in 2..4) { "AHB slot $frame" }
+                synchronized(lock) {
+                    val holder = output
+                    if (holder != null) {
+                        if (refresh || screen == null) {
+                            screen?.close()
+                            screen = PoolDisplay()
+                            screen!!.attach(holder.surface, buffers)
+                            refresh = false
+                        }
+                        screen!!.draw(frame-2, area)
+                        if (!ready) {
+                            ready = true
+                            runOnUiThread {
+                                status.text = "Turnip   /   linux-dmabuf v3   ·   1280 × 800   ·   AHB × 3   ·   EGLImage"
+                            }
+                        }
+                    }
+                }
+                WaylandBridge.release()
+            }
+        } finally {
+            screen?.close()
         }
     }
 
@@ -220,6 +295,11 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         var ready = false
         val deadline = SystemClock.uptimeMillis() + 10000
         while (!stopped) {
+            // Stop dispatching frame callbacks while Android has no output.
+            if (dma && ready && synchronized(lock) { output == null }) {
+                Thread.sleep(40)
+                continue
+            }
             check(client.isAlive) { "exit ${client.exitValue()} · ${log.readText().takeLast(150)}" }
             while (true) (queue.poll() ?: break).invoke()
             val now = SystemClock.uptimeMillis()
@@ -231,9 +311,10 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                 activeUntil = now + 200
                 if (!ready) {
                     ready = true
-                    Log.i(TAG, "first wl_shm frame")
+                    Log.i(TAG, "first frame dma=$dma")
                     runOnUiThread {
-                        status.text = "Debian 13   /   wayland-0   ·   1200 × 750   ·   触摸拖动或移动鼠标   ·   方向键微调   ·   空格居中"
+                        status.text = if (dma) "Turnip   /   linux-dmabuf v3   ·   1280 × 800   ·   三缓冲   ·   CPU 复制"
+                            else "Debian 13   /   wayland-0   ·   1200 × 750   ·   触摸拖动或移动鼠标   ·   方向键微调   ·   空格居中"
                     }
                 }
             }

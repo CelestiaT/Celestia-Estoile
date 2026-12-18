@@ -23,7 +23,26 @@ internal object DmaFrame {
     }
     private external fun readPixels(fd: Int, offset: Int, stride: Int, size: Int, target: HardwareBuffer): Int
 
+    external fun bindTexture(target: HardwareBuffer): Int
     private external fun prepareTarget(target: HardwareBuffer): Int
+
+    fun sendPool(server: LocalServerSocket, buffers: MutableList<HardwareBuffer>) {
+        val usage = HardwareBuffer.USAGE_CPU_WRITE_OFTEN or HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or
+            HardwareBuffer.USAGE_GPU_COLOR_OUTPUT
+        repeat(3) { slot ->
+            val buffer = HardwareBuffer.create(1280, 800, HardwareBuffer.RGBA_8888, 1, usage)
+            buffers.add(buffer)
+            val fd = prepareTarget(buffer)
+            check(fd >= 0) { "AHB prepare $fd" }
+            ParcelFileDescriptor.adoptFd(fd).use { descriptor ->
+                check(WaylandBridge.registerSlot(slot, fd) == 0)
+                accept(server, 5000).use { peer ->
+                    peer.setFileDescriptorsForSend(arrayOf(descriptor.fileDescriptor))
+                    peer.outputStream.write('A'.code)
+                }
+            }
+        }
+    }
 
     fun direct(builder: ProcessBuilder, server: LocalServerSocket, verify: (Bitmap, Int) -> Unit): Bitmap {
         val usage = HardwareBuffer.USAGE_CPU_WRITE_OFTEN or HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or

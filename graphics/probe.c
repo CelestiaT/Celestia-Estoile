@@ -1,4 +1,5 @@
 #include <vulkan/vulkan.h>
+#include "present.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -229,7 +230,10 @@ static int check_target(int fd, VkDevice dev, VkImage image, VkMemoryRequirement
 
 int main(int argc, char **argv) {
     int direct = argc == 2 && !strcmp(argv[1], "--ahb");
-    int external = direct || (argc == 2 && !strcmp(argv[1], "--dmabuf"));
+    int reverse = argc == 2 && !strcmp(argv[1], "--pool");
+    int stream = argc == 2 && (!strcmp(argv[1], "--wayland") || reverse);
+    int shared = direct || stream;
+    int external = shared || (argc == 2 && !strcmp(argv[1], "--dmabuf"));
     setbuf(stdout, NULL);
     VkApplicationInfo app = { INFO(APPLICATION_INFO), .pApplicationName = "Celestia-Estoile",
                                .apiVersion = VK_API_VERSION_1_2 };
@@ -274,46 +278,39 @@ int main(int argc, char **argv) {
     VkQueue queue;
     vkGetDeviceQueue(dev, q, 0, &queue);
 
-    const uint32_t width = direct ? WIDE : DIM, height = direct ? HIGH : DIM;
+    const uint32_t width = shared ? WIDE : DIM, height = shared ? HIGH : DIM;
     VkFormat format = VK_FORMAT_R8G8B8A8_UNORM;
     VkImageCreateInfo img = { INFO(IMAGE_CREATE_INFO), .imageType = VK_IMAGE_TYPE_2D,
         .format = format, .extent = {width,height,1}, .mipLevels = 1, .arrayLayers = 1,
         .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
-        .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | (direct ? 0 : VK_IMAGE_USAGE_TRANSFER_SRC_BIT) };
+        .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | (shared ? 0 : VK_IMAGE_USAGE_TRANSFER_SRC_BIT) };
     VkExternalMemoryImageCreateInfo extImage = { INFO(EXTERNAL_MEMORY_IMAGE_CREATE_INFO),
         .handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT };
     if (external) {
         img.tiling = VK_IMAGE_TILING_LINEAR;
         img.pNext = &extImage;
     }
-    VkImage image;
-    VK(vkCreateImage(dev, &img, NULL, &image));
-    VkMemoryRequirements req;
-    vkGetImageMemoryRequirements(dev, image, &req);
-    VkMemoryDedicatedAllocateInfo dedicated = { INFO(MEMORY_DEDICATED_ALLOCATE_INFO), .image = image };
-    VkExportMemoryAllocateInfo exportMemory = { INFO(EXPORT_MEMORY_ALLOCATE_INFO),
-        .pNext = &dedicated, .handleTypes = extImage.handleTypes };
-    VkImportMemoryFdInfoKHR importMemory = { INFO(IMPORT_MEMORY_FD_INFO_KHR),
-        .pNext = &dedicated, .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT };
-    const void *chain = external ? &exportMemory : NULL;
-    int channel = -1;
-    if (direct) {
-        int fd = receive_target(&channel);
-        if (fd < 0) { puts("Missing AHB fd"); return 1; }
-        if (check_target(fd, dev, image, &req)) { close(fd); return 1; }
-        importMemory.fd = fd; // Vulkan takes ownership on successful allocation.
-        chain = &importMemory;
+    int imported[SLOTS] = {0};
+    if (reverse) {
+        for (unsigned i = 0; i < SLOTS; i++) {
+            int peer;
+            imported[i] = receive_target(&peer);
+            if (imported[i] < 0) return 1;
+            close(peer);
+        }
     }
-    VkDeviceMemory pixels = allocate(dev, gpu, req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, chain);
-    VK(vkBindImageMemory(dev, image, pixels, 0));
-    VkImageViewCreateInfo viewInfo = { INFO(IMAGE_VIEW_CREATE_INFO), .image = image,
-        .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = format,
-        .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1} };
-    VkImageView view;
-    VK(vkCreateImageView(dev, &viewInfo, NULL, &view));
+    if (stream) present_open(width, height);
+    VkMemoryRequirements req;
+    int channel = -1;
+    const unsigned countImages = stream ? SLOTS : 1;
+    VkImage images[SLOTS];
+    VkDeviceMemory allocations[SLOTS];
+    VkImageView views[SLOTS];
+    VkFramebuffer frames[SLOTS];
+    VkImageSubresourceRange range = {VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
     VkBuffer dst = VK_NULL_HANDLE;
     VkDeviceMemory host = VK_NULL_HANDLE;
-    if (!direct) {
+    if (!shared) {
         VkBufferCreateInfo buf = { INFO(BUFFER_CREATE_INFO), .size = BYTES,
             .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT };
         VK(vkCreateBuffer(dev, &buf, NULL, &dst));
@@ -322,10 +319,10 @@ int main(int argc, char **argv) {
             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, NULL);
         VK(vkBindBufferMemory(dev, dst, host, 0));
     }
-    VkImageLayout finalLayout = direct ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    VkImageLayout finalLayout = shared ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
     VkAttachmentDescription color = { .format = format, .samples = VK_SAMPLE_COUNT_1_BIT,
         .loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
-        .initialLayout = direct ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
+        .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
         .finalLayout = finalLayout };
     VkAttachmentReference ref = {0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
     VkSubpassDescription sub = { .pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS,
@@ -335,13 +332,56 @@ int main(int argc, char **argv) {
         .dstStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT,
         .srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT };
     VkRenderPassCreateInfo render = { INFO(RENDER_PASS_CREATE_INFO), .attachmentCount = 1,
-        .pAttachments = &color, .subpassCount = 1, .pSubpasses = &sub, .dependencyCount = direct ? 0 : 1, .pDependencies = &dep };
+        .pAttachments = &color, .subpassCount = 1, .pSubpasses = &sub, .dependencyCount = shared ? 0 : 1, .pDependencies = &dep };
     VkRenderPass pass;
     VK(vkCreateRenderPass(dev, &render, NULL, &pass));
-    VkFramebufferCreateInfo frame = { INFO(FRAMEBUFFER_CREATE_INFO), .renderPass = pass,
-        .attachmentCount = 1, .pAttachments = &view, .width = width, .height = height, .layers = 1 };
-    VkFramebuffer framebuffer;
-    VK(vkCreateFramebuffer(dev, &frame, NULL, &framebuffer));
+    for (unsigned i = 0; i < countImages; i++) {
+        VkImage image;
+        VK(vkCreateImage(dev, &img, NULL, &image));
+        vkGetImageMemoryRequirements(dev, image, &req);
+        VkMemoryDedicatedAllocateInfo dedicated = { INFO(MEMORY_DEDICATED_ALLOCATE_INFO), .image = image };
+        VkExportMemoryAllocateInfo exportMemory = { INFO(EXPORT_MEMORY_ALLOCATE_INFO),
+            .pNext = &dedicated, .handleTypes = extImage.handleTypes };
+        VkImportMemoryFdInfoKHR importMemory = { INFO(IMPORT_MEMORY_FD_INFO_KHR),
+            .pNext = &dedicated, .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT };
+        const void *chain = external ? &exportMemory : NULL;
+        if (direct || reverse) {
+            int fd = reverse ? dup(imported[i]) : receive_target(&channel);
+            if (fd < 0) { puts("Missing AHB fd"); return 1; }
+            if (check_target(fd, dev, image, &req)) { close(fd); return 1; }
+            importMemory.fd = fd; // Vulkan takes ownership on successful allocation.
+            chain = &importMemory;
+        }
+        VkDeviceMemory pixels = allocate(dev, gpu, req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, chain);
+        VK(vkBindImageMemory(dev, image, pixels, 0));
+        VkImageViewCreateInfo viewInfo = { INFO(IMAGE_VIEW_CREATE_INFO), .image = image,
+            .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = format,
+            .subresourceRange = range };
+        VkImageView view;
+        VK(vkCreateImageView(dev, &viewInfo, NULL, &view));
+        VkFramebufferCreateInfo frame = { INFO(FRAMEBUFFER_CREATE_INFO), .renderPass = pass,
+            .attachmentCount = 1, .pAttachments = &view, .width = width, .height = height, .layers = 1 };
+        VkFramebuffer framebuffer;
+        VK(vkCreateFramebuffer(dev, &frame, NULL, &framebuffer));
+        images[i] = image;
+        allocations[i] = pixels;
+        views[i] = view;
+        frames[i] = framebuffer;
+        if (reverse) {
+            present_register(i, imported[i], 0, width*4);
+        } else if (stream) {
+            VkImageSubresource sub = { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT };
+            VkSubresourceLayout plane;
+            vkGetImageSubresourceLayout(dev,image,&sub,&plane);
+            PFN_vkGetMemoryFdKHR exportFd = (PFN_vkGetMemoryFdKHR)vkGetDeviceProcAddr(dev,"vkGetMemoryFdKHR");
+            if (!exportFd || plane.offset > UINT32_MAX || plane.rowPitch > UINT32_MAX) return 1;
+            VkMemoryGetFdInfoKHR info = { INFO(MEMORY_GET_FD_INFO_KHR), .memory = pixels,
+                .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT };
+            int fd;
+            VK(exportFd(dev,&info,&fd));
+            present_register(i,fd,plane.offset,plane.rowPitch);
+        }
+    }
 
     VkPipelineShaderStageCreateInfo stages[2] = {
         { INFO(PIPELINE_SHADER_STAGE_CREATE_INFO), .stage = VK_SHADER_STAGE_VERTEX_BIT, .pName = "main" },
@@ -387,20 +427,24 @@ int main(int argc, char **argv) {
     VkFenceCreateInfo fenceInfo = { INFO(FENCE_CREATE_INFO) };
     VkFence fence;
     VK(vkCreateFence(dev, &fenceInfo, NULL, &fence));
-    for (uint32_t index = 0; index < (direct ? 3u : 1u); index++) {
+    for (uint32_t index = 0; stream || index < (direct ? 3u : 1u); index++) {
+        unsigned slot = index % countImages;
+        if (stream) present_wait(slot);
+        VkImage image = images[slot];
+        VkFramebuffer framebuffer = frames[slot];
         if (index) {
             VK(vkResetFences(dev, 1, &fence));
             VK(vkResetCommandPool(dev, pool, 0));
         }
         VkCommandBufferBeginInfo start = { INFO(COMMAND_BUFFER_BEGIN_INFO) };
         VK(vkBeginCommandBuffer(cmd, &start));
-        if (direct) {
+        if (direct || reverse || (stream && index >= SLOTS)) {
             // Peer has finished reading. Discard prior pixels before a full redraw.
             VkImageMemoryBarrier acquire = { INFO(IMAGE_MEMORY_BARRIER),
                 .dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
                 .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                 .srcQueueFamilyIndex = VK_QUEUE_FAMILY_EXTERNAL, .dstQueueFamilyIndex = q,
-                .image = image, .subresourceRange = viewInfo.subresourceRange };
+                .image = image, .subresourceRange = range };
             vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
                 VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0, NULL, 0, NULL, 1, &acquire);
         }
@@ -408,10 +452,11 @@ int main(int argc, char **argv) {
             .framebuffer = framebuffer, .renderArea = rect };
         vkCmdBeginRenderPass(cmd, &begin, VK_SUBPASS_CONTENTS_INLINE);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-        vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(index), &index);
+        uint32_t phaseIndex = stream ? 3 + index % 720 : index;
+        vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(phaseIndex), &phaseIndex);
         vkCmdDraw(cmd, 3, 1, 0, 0);
         vkCmdEndRenderPass(cmd);
-        if (!direct) {
+        if (!shared) {
             VkBufferImageCopy copy = { .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT,0,0,1}, .imageExtent = {DIM,DIM,1} };
             vkCmdCopyImageToBuffer(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, 1, &copy);
             VkMemoryBarrier barrier = { INFO(MEMORY_BARRIER), .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
@@ -421,10 +466,10 @@ int main(int argc, char **argv) {
         }
         if (external) {
             VkImageMemoryBarrier release = { INFO(IMAGE_MEMORY_BARRIER),
-                .srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | (direct ? 0 : VK_ACCESS_TRANSFER_READ_BIT),
+                .srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | (shared ? 0 : VK_ACCESS_TRANSFER_READ_BIT),
                 .oldLayout = finalLayout, .newLayout = VK_IMAGE_LAYOUT_GENERAL,
                 .srcQueueFamilyIndex = q, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_EXTERNAL,
-                .image = image, .subresourceRange = viewInfo.subresourceRange };
+                .image = image, .subresourceRange = range };
             vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
                 0, 0, NULL, 0, NULL, 1, &release);
         }
@@ -432,6 +477,7 @@ int main(int argc, char **argv) {
         VkSubmitInfo submit = { INFO(SUBMIT_INFO), .commandBufferCount = 1, .pCommandBuffers = &cmd };
         VK(vkQueueSubmit(queue, 1, &submit, fence));
         VK(vkWaitForFences(dev, 1, &fence, VK_TRUE, 5000000000ULL));
+        if (stream) present_commit(slot);
         if (direct) {
             uint8_t tag = index, ack;
             if (send(channel, &tag, 1, MSG_NOSIGNAL) != 1 ||
@@ -441,7 +487,7 @@ int main(int argc, char **argv) {
     }
     if (direct) close(channel);
     unsigned errors = 0;
-    if (!direct) {
+    if (!shared) {
         void *data;
         VK(vkMapMemory(dev, host, 0, BYTES, 0, &data));
         for (int y = 0; y < DIM; y++) for (int x = 0; x < DIM; x++) {
@@ -449,7 +495,7 @@ int main(int argc, char **argv) {
             if (memcmp((unsigned char *)data + 4 * (y * DIM + x), expected, 4)) errors++;
         }
         printf("RGBA8: %u / %u pixels matched\n", DIM * DIM - errors, DIM * DIM);
-        if (external && !errors) errors = verify_fd(dev, image, pixels, data);
+        if (external && !errors) errors = verify_fd(dev, images[0], allocations[0], data);
         if (!external && !errors) {
             FILE *out = fopen("frame.rgba", "wb");
             if (!out || fwrite(data, 1, BYTES, out) != BYTES || fclose(out)) return 1;
@@ -461,11 +507,13 @@ int main(int argc, char **argv) {
     vkDestroyPipeline(dev, pipeline, NULL);
     vkDestroyPipelineLayout(dev, layout, NULL);
     for (int i = 0; i < 2; i++) vkDestroyShaderModule(dev, stages[i].module, NULL);
-    vkDestroyFramebuffer(dev, framebuffer, NULL);
+    for (unsigned i = 0; i < countImages; ++i) {
+        vkDestroyFramebuffer(dev, frames[i], NULL);
+        vkDestroyImageView(dev, views[i], NULL);
+        vkDestroyImage(dev, images[i], NULL);
+        vkFreeMemory(dev, allocations[i], NULL);
+    }
     vkDestroyRenderPass(dev, pass, NULL);
-    vkDestroyImageView(dev, view, NULL);
-    vkDestroyImage(dev, image, NULL);
-    vkFreeMemory(dev, pixels, NULL);
     vkDestroyBuffer(dev, dst, NULL);
     vkFreeMemory(dev, host, NULL);
     vkDestroyDevice(dev, NULL);

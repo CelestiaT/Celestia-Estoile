@@ -1,0 +1,8 @@
+#pragma once
+#include <wayland-server.h>
+#include <stdint.h>
+
+int publish_dma(struct wl_display *display, int width, int height, struct wl_client **owner);
+int copy_dma(struct wl_resource *buffer, void *pixels);
+int register_slot(int slot, int fd);
+int dma_slot(struct wl_resource *buffer);

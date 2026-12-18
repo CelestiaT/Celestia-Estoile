@@ -102,3 +102,29 @@ JNIEXPORT jint JNICALL Java_org_celestia_estoile_DmaFrame_prepareTarget(
     if (AHardwareBuffer_unlock(hardware, NULL)) return -5;
     return fcntl(handle->data[0], F_DUPFD_CLOEXEC, 0);
 }
+
+// Called with a current GLES context and a bound GL_TEXTURE_2D. Preserve the
+// contents written by Turnip. The texture retains the image storage.
+extern void *eglGetProcAddress(const char *);
+extern void *eglGetCurrentDisplay(void);
+JNIEXPORT jint JNICALL Java_org_celestia_estoile_DmaFrame_bindTexture(
+    JNIEnv *env, jobject self, jobject target) {
+    typedef void *(*Native)(const AHardwareBuffer *);
+    typedef void *(*Create)(void *, void *, unsigned, void *, const int *);
+    typedef unsigned (*Destroy)(void *, void *);
+    typedef void (*Bind)(unsigned, void *);
+    Native native = (Native)eglGetProcAddress("eglGetNativeClientBufferANDROID");
+    Create create = (Create)eglGetProcAddress("eglCreateImageKHR");
+    Destroy destroy = (Destroy)eglGetProcAddress("eglDestroyImageKHR");
+    Bind bind = (Bind)eglGetProcAddress("glEGLImageTargetTexture2DOES");
+    if (!native || !create || !destroy || !bind) return -1;
+    AHardwareBuffer *hardware = AHardwareBuffer_fromHardwareBuffer(env, target);
+    void *display = eglGetCurrentDisplay();
+    if (!hardware || !display) return -2;
+    const int attrs[] = {0x30d2, 1, 0x3038}; // EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE
+    void *image = create(display, NULL, 0x3140, native(hardware), attrs); // EGL_NATIVE_BUFFER_ANDROID
+    if (!image) return -3;
+    bind(0x0de1, image);
+    destroy(display, image);
+    return 0;
+}

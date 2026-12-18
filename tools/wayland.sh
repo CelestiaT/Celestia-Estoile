@@ -17,19 +17,20 @@ imports() {
         printf '.global %s\n.type %s, %%function\n%s: ret\n' "$symbol" "$symbol" "$symbol"
     done | guest-gcc -shared -nostdlib -Wl,-soname,"$libname.so" -x assembler - -o "$stubs/$libname.so"
 }
+imports libc fcntl mmap munmap ioctl strcmp memset memcpy malloc calloc free close lseek fstat
 imports libjnigraphics AndroidBitmap_lockPixels AndroidBitmap_unlockPixels
 guest-gcc "${common[@]}" -O3 -ffreestanding -fPIC -shared -ffixed-x18 -fno-stack-protector -fno-builtin -nostdlib \
     -Wl,-z,defs,--allow-shlib-undefined,-z,noexecstack,-z,max-page-size=16384,-soname,libestoilewayland.so \
-    -Icompositor/android -I"$jdk/include" -I"$jdk/include/linux" compositor/server.c \
+    -Icompositor/android -I"$jdk/include" -I"$jdk/include/linux" compositor/server.c compositor/dmabuf.c compositor/protocol/linux-dmabuf-v1-protocol.c "$stubs/libc.so" \
     -Lapp/src/main/jniLibs/arm64-v8a -lwayland-server "$stubs/libjnigraphics.so" -o "$jni/libestoilewayland.so"
 guest-gcc "${common[@]}" -I"$1/usr/include" compositor/client.c -L"$lib" -Wl,-rpath-link,"$lib" -lwayland-client -o "$assets/target"
 cp -L "$lib/libwayland-client.so.0" "$lib/libffi.so.8" "$assets/"
 cp compositor/NOTICE-* "$assets/"
 
-imports libc fcntl mmap munmap ioctl strcmp memset memcpy
+imports libEGL eglGetProcAddress eglGetCurrentDisplay
 imports libandroid AHardwareBuffer_getNativeHandle AHardwareBuffer_fromHardwareBuffer AHardwareBuffer_describe AHardwareBuffer_lock AHardwareBuffer_unlock
 imports libvulkan vkCreateInstance vkDestroyInstance vkEnumeratePhysicalDevices vkEnumerateDeviceExtensionProperties
 guest-gcc -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-unused-parameter \
     -ffreestanding -fPIC -shared -ffixed-x18 -fno-stack-protector -fno-builtin -nostdlib \
     -Wl,-z,defs,-z,noexecstack,-z,max-page-size=16384,-soname,libestoiledma.so \
-    -I"$jdk/include" -I"$jdk/include/linux" -I"$1/usr/include" graphics/receiver.c "$stubs/libc.so" "$stubs/libvulkan.so" "$stubs/libandroid.so" -o "$jni/libestoiledma.so"
+    -I"$jdk/include" -I"$jdk/include/linux" -I"$1/usr/include" graphics/receiver.c "$stubs/libc.so" "$stubs/libvulkan.so" "$stubs/libandroid.so" "$stubs/libEGL.so" -o "$jni/libestoiledma.so"

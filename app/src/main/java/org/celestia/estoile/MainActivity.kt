@@ -61,6 +61,20 @@ class MainActivity : Activity() {
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
             }
         })
+        panel.addView(Button(this).apply {
+            text = "Turnip · DMA-BUF 动画"
+            setOnClickListener {
+                startActivity(android.content.Intent(this@MainActivity, WaylandActivity::class.java)
+                    .putExtra("dma", true).addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            }
+        })
+        panel.addView(Button(this).apply {
+            text = "Turnip · 共享显存动画"
+            setOnClickListener {
+                startActivity(android.content.Intent(this@MainActivity, WaylandActivity::class.java)
+                    .putExtra("pool", true).addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            }
+        })
         val log = label("",14f)
         val preview = ImageView(this).apply {
             visibility = View.GONE

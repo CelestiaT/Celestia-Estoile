@@ -11,11 +11,7 @@ import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
 
 object GpuProbe {
-    @Synchronized
-    fun run(context: Context, report: (String) -> Unit): Bitmap {
-        val shell = DebianRuntime.prepare(context, false)
-        val root = File(context.filesDir, "trixie")
-        val dir = File(context.cacheDir, "vulkan").apply { mkdirs() }
+    fun extract(context: Context, dir: File) {
         ZipInputStream(context.assets.open("vulkan.zip").buffered()).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
@@ -25,6 +21,14 @@ object GpuProbe {
                 dest.outputStream().buffered().use { zip.copyTo(it) }
             }
         }
+    }
+
+    @Synchronized
+    fun run(context: Context, report: (String) -> Unit): Bitmap {
+        val shell = DebianRuntime.prepare(context, false)
+        val root = File(context.filesDir, "trixie")
+        val dir = File(context.cacheDir, "vulkan").apply { mkdirs() }
+        extract(context, dir)
         val program = File(dir, "gpu-probe")
         check(program.setExecutable(true))
         val exec = File(context.applicationInfo.nativeLibraryDir, "libddexec.so")

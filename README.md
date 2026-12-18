@@ -1,6 +1,6 @@
 # Celestia-Estoile
 
-面向 Snapdragon 888 / Adreno 660 的横屏 Debian 13 桌面移植。当前版本 0.6.0-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制、DMA-BUF 跨进程传递、Turnip 直接渲染到 Android HardwareBuffer 和 Wayland 单窗口显示与输入。KWin 与 Plasma 尚未集成。详见 [移植计划](Celestia-Estoile-Plan.md)。
+面向 Snapdragon 888 / Adreno 660 的横屏 Debian 13 桌面移植。当前版本 0.7.0-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制、DMA-BUF 跨进程传递、Turnip 直接渲染到 Android HardwareBuffer、Wayland 单窗口输入和 linux-dmabuf 连续呈现。KWin 与 Plasma 尚未集成。详见 [移植计划](Celestia-Estoile-Plan.md)。
 
 ## 使用终端
 
@@ -28,13 +28,26 @@ Android 端在应用私有目录 files/trixie/run/estoile 创建 wayland-0。Deb
 
 目标平板解锁并保持默认横屏布局后，运行 `python3 tests/wayland.py "$ANDROID_SERIAL"`。需要 Python Pillow。脚本会冷启动应用，请先保存终端工作。脚本按 2800 × 1840 屏幕和默认系统栏尺寸检查客户端坐标与截图，最后停留在测试窗口。追加 `--bench` 会再执行三次 900 毫秒拖动，读取 SurfaceFlinger 的实际呈现时间戳。帧率按相邻呈现间隔的平均值计算。测试仅覆盖准星窗口持续移动时的表现，不测触笔到屏幕的端到端延迟。
 
+## Turnip 连续呈现
+
+首页有两个波纹动画入口。两者都在 Debian 中使用 Turnip 和 Vulkan 绘制 1280 × 800 的全屏三角形，通过 xdg-shell 和 linux-dmabuf v3 提交三块交替使用的 RGBA8 图像。顶部显示当前呈现路径。按 Home 暂停，从应用图标返回恢复，点「返回」关闭会话。输入测试仍使用单独的准星窗口。
+
+| 入口 | 分配和显示 | 何时允许重写 |
+|---|---|---|
+| Turnip · DMA-BUF 动画 | Debian 分配线性图像并导出。Android 在读同步区间内复制到 Bitmap，再由硬件画布缩放 | CPU 读同步结束后发出释放事件 |
+| Turnip · 共享显存动画 | Android 分配 HardwareBuffer，启动时通过私有套接字交给客户端。Turnip 导入后直接绘制，Android 识别返回的同一分配并用 EGLImage 采样 | GLES 完成采样并提交显示后发出释放事件 |
+
+共享显存路径在启动时检查三块缓冲区的已知图案，连续帧无需应用层 CPU 像素复制。它仍有一次 GLES 采样绘制，并使用阻塞式 Vulkan fence 和 glFinish。此处没有验证直接扫描输出、通用客户端的隐式同步或异步显式同步协议。两个入口分开运行，便于核对实际使用的路径。
+
+在解锁的目标平板上运行 `python3 tests/present.py "$ANDROID_SERIAL"`。脚本需要 Pillow，会冷启动应用，依次测试一次复制和两次共享显存呈现，核对普通文件拒绝、三块缓冲区的释放计数、截图变化、SurfaceFlinger 时间戳、后台恢复及套接字清理。
+
 ## Adreno 660 图形验证
 
 点击「验证 Adreno 660 离屏绘制」。测试以普通用户启动 Debian 的 glibc 和 Vulkan loader，先检查 Debian Mesa 25.0.7 的 Freedreno，再在前者不可用时测试 DD-Turnip 0.3.4。两者都通过进程级 VK_DRIVER_FILES 选择，库解压到应用缓存，不替换 Debian 系统库。测试结果仅适用于此启动路径，普通 Bash 下未配置全局 Vulkan 驱动。
 
 测试绘制覆盖整个 256 × 256 图像的三角形。片元着色器将坐标写入红绿通道，将方格奇偶性写入蓝通道。程序等待 fence，回读 RGBA8 并逐像素比较，再单独绘制线性图像，导出 DMA-BUF，执行 CPU 读同步并按实际行距逐行比对。
 
-Debian 进程通过独立 Unix socket 和 SCM_RIGHTS 传递文件描述符，另附 48 字节的尺寸、格式、偏移、行距和分配大小。Android 在发送进程退出后接收，检查对端 UID、格式和范围，在 DMA_BUF_IOCTL_SYNC 读同步区间内将各行复制到 Android 分配的 HardwareBuffer。此预览要求 Android 11 以上。诊断程序回读其硬件位图并与首张图比较，保留该图作为兼容预览。脚本独立核对两份像素。该路径仍有一次 CPU 行拷贝，尚未接入 Wayland linux-dmabuf。驱动报告的 Vulkan 版本来自 Linux 用户空间，首页系统值来自 Android PackageManager。
+Debian 进程通过独立 Unix socket 和 SCM_RIGHTS 传递文件描述符，另附 48 字节的尺寸、格式、偏移、行距和分配大小。Android 在发送进程退出后接收，检查对端 UID、格式和范围，在 DMA_BUF_IOCTL_SYNC 读同步区间内将各行复制到 Android 分配的 HardwareBuffer。此预览要求 Android 11 以上。诊断程序回读其硬件位图并与首张图比较，保留该图作为兼容预览。脚本独立核对两份像素。该离屏诊断路径有一次 CPU 行拷贝，独立于上面的 Wayland 动画。驱动报告的 Vulkan 版本来自 Linux 用户空间，首页系统值来自 Android PackageManager。
 
 随后 Android 分配 1280 × 800 的 RGBA8 HardwareBuffer，将候选 DMA-BUF 交给 Debian。Turnip 导入后直接在同一块内存上绘制三帧，每帧改变红色通道。Vulkan fence 完成后通知 Android 回读，Android 校验后回传帧号，生产者才能复用。最后一帧由 ImageView 显示。如果直接渲染失败，界面会标记兼容模式并显示先前的 256 × 256 结果。自动测试要求直接路径通过，另从应用缓存读取三个 SHA-256 摘要和最后一帧的完整像素，在主机重新计算并比较。
 
@@ -71,12 +84,18 @@ QEMU_AARCH64="$PWD/build/usr/bin/qemu-aarch64" tools/verify.sh
 
 - Termux App 0.118.0 的 [terminal-emulator 和 terminal-view](https://github.com/termux/termux-app/tree/v0.118.0)，使用 JitPack 构建产物。
 
-- Android 版 libwayland-server.so、libffi.so、服务端头文件与 xdg-shell 生成文件来自本地 DroidDeck 的 waylandcomp 和 jniLibs。许可见 [Wayland](compositor/NOTICE-wayland)、[libffi](compositor/NOTICE-ffi) 和生成文件头。Debian 客户端库与开发包由 graphics/debian.lock 固定。
+- Android 版 libwayland-server.so、libffi.so、服务端头文件、xdg-shell 与 linux-dmabuf 生成文件来自本地 DroidDeck 的 waylandcomp 和 jniLibs。许可见 [Wayland](compositor/NOTICE-wayland)、[libffi](compositor/NOTICE-ffi) 和生成文件头。Debian 客户端库与开发包由 graphics/debian.lock 固定。
 - DroidDeck effe93d04 的 tools/nativeguest、tools/linuxfs/preload/guest_dns.h、ddexec.c、ElfSeccompPatch.kt 和 GuestNameService.kt。保留 [上游许可](LICENSE) 和 [NativeGuest 许可](runtime/nativeguest/LICENSE)。启动器入口改为汇编，兼容 GCC ARM64。Kotlin 包名调整为 org.celestia.estoile。上游目录中的说明仅描述原项目。
 - Celestia-Slate f0c68b8 的 DrawingCanvas.kt 提供笔压归一化和倾角坐标约定。这里使用本地 MotionEvent 历史采样，无需远端 TCP 或 uinput。
 - Gradle Wrapper 沿用 Celestia-Slate 的 9.1.0 配置。Debian 二进制来自官方 trixie 主仓库。调试包用于本地验证，公开分发前还需整理对应源码与各包授权。
 
 ## DBY2-W00 真机验证记录
+
+### 0.7.0-dev
+
+2026-12-18，调试 APK SHA256 为 `9e7cb8515fa4fbb4c98577da40b0ff255b1516561e094a95fc9fe5445f5dd8ef`。干净构建、验签、主机测试、Debian 启动、两轮离屏 GPU 和 Wayland 输入回归通过。准星窗口三次拖动为 118.9、120.1、119.0 FPS。
+
+连续动画在 120 Hz 下按 SurfaceFlinger 约 0.95 秒时间窗采样。复制路径一次为 62.6 FPS，P95 帧间隔 25.05 毫秒。共享显存两次均为 120.1 FPS，P95 分别为 8.37、8.38 毫秒。三次会话分别检查到 600、720、720 个帧回调，各次释放总数与回调数一致。无效文件拒绝、截图变化、后台恢复、退出清理及重新打开均通过。短时间窗结果只描述这台平板的测试动画。
 
 ### 0.6.0-dev
 
