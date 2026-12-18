@@ -1,6 +1,6 @@
 # Celestia-Estoile
 
-面向 Snapdragon 888 / Adreno 660 的横屏 Debian 13 桌面移植。当前版本 0.2.0-dev 提供持久化 Debian 13 ARM64、交互式 Bash 和 APT。KDE 和 GPU 图形输出尚未集成。详见 [移植计划](Celestia-Estoile-Plan.md)。
+面向 Snapdragon 888 / Adreno 660 的横屏 Debian 13 桌面移植。当前版本 0.3.0-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制和 DMA-BUF 导出。Wayland 合成与 KDE 尚未集成。详见 [移植计划](Celestia-Estoile-Plan.md)。
 
 ## 使用终端
 
@@ -20,13 +20,26 @@
 
 右侧用主动笔试写。笔迹粗细反映压力，左侧显示原始压力、倾角、按 Slate 坐标约定分解的 X/Y 和历史采样条数。双指轻触可清空。用户已确认目标平板试写正常。该界面不验证嵌套 Wayland 的压感转发。
 
+## Adreno 660 图形验证
+
+点击「验证 Adreno 660 离屏绘制」。测试以普通用户启动 Debian 的 glibc 和 Vulkan loader，先检查 Debian Mesa 25.0.7 的 Freedreno，再在前者不可用时测试 DD-Turnip 0.3.4。两者都通过进程级 VK_DRIVER_FILES 选择，库解压到应用缓存，不替换 Debian 系统库。测试结果仅适用于此启动路径，普通 Bash 下未配置全局 Vulkan 驱动。
+
+测试绘制覆盖整个 256 × 256 图像的三角形。片元着色器将坐标写入红绿通道，将方格奇偶性写入蓝通道。程序等待 fence，回读 RGBA8 并逐像素比较，再单独绘制线性图像，导出 DMA-BUF，执行 CPU 读同步并按实际行距逐行比对。首张图通过 CPU 回读交给 Android ImageView 预览。尚未验证跨进程缓冲区导入、Wayland 上屏或零拷贝。驱动报告的 Vulkan 版本来自 Linux 用户空间，首页系统值来自 Android PackageManager。
+
+已连接且解锁的调试平板可执行以下测试。脚本只冷启动本应用，通过 ADB 取回原始像素并独立计算期望值。
+
+```sh
+python3 tests/device.py "$ANDROID_SERIAL" --gpu --runs 3
+```
+
 ## 在 x86-64 Linux 上构建
 
-已使用 Fedora 44、JDK 25、Gradle 9.1.0、AGP 9.0.1、Android SDK 36 和 Build Tools 36.0.0。需要 Python 3、skopeo、curl、gpgv、GNU tar、xz、binutils、Debian archive keyring 以及交叉编译器的宿主动态库依赖。设置 ANDROID_HOME。若密钥环不在 /usr/share/keyrings 下，设置 DEBIAN_KEYRING 指向可信 Debian archive keyring。
+已使用 Fedora 44、JDK 25、Gradle 9.1.0、AGP 9.0.1、Android SDK 36 和 Build Tools 36.0.0。需要 Python 3、glslc、skopeo、curl、gpgv、GNU tar、xz、binutils、Debian archive keyring 以及交叉编译器的宿主动态库依赖。设置 ANDROID_HOME。若密钥环不在 /usr/share/keyrings 下，设置 DEBIAN_KEYRING 指向可信 Debian archive keyring。
 
 ```sh
 python3 tools/fetch.py
 tools/prepare-base.sh
+tools/prepare-gpu.sh
 ./gradlew :app:assembleDebug
 ```
 
@@ -42,6 +55,8 @@ QEMU_AARCH64="$PWD/build/usr/bin/qemu-aarch64" tools/verify.sh
 
 ## 来源
 
+- [DD-Turnip v0.3.4](https://github.com/Droid-Deck/Drivers-CI/releases/tag/DD-Turnip-v0.3.4) 只使用 Linux ARM64 库，摘要与上游 DroidDeck 的 tools/ubuntu/base.env 一致。图形包包含驱动 NOTICE、LICENSES 和相关 Debian 包的 copyright。graphics/debian.lock 记录 Debian trixie 的已校验索引所列 ARM64 包路径和 SHA256。
+
 - Termux App 0.118.0 的 [terminal-emulator 和 terminal-view](https://github.com/termux/termux-app/tree/v0.118.0)，使用 JitPack 构建产物。
 
 - DroidDeck effe93d04 的 tools/nativeguest、tools/linuxfs/preload/guest_dns.h、ddexec.c、ElfSeccompPatch.kt 和 GuestNameService.kt。保留 [上游许可](LICENSE) 和 [NativeGuest 许可](runtime/nativeguest/LICENSE)。启动器入口改为汇编，兼容 GCC ARM64。Kotlin 包名调整为 org.celestia.estoile。上游目录中的说明仅描述原项目。
@@ -49,6 +64,10 @@ QEMU_AARCH64="$PWD/build/usr/bin/qemu-aarch64" tools/verify.sh
 - Gradle Wrapper 沿用 Celestia-Slate 的 9.1.0 配置。Debian 二进制来自官方 trixie 主仓库。调试包用于本地验证，公开分发前还需整理对应源码与各包授权。
 
 ## DBY2-W00 真机验证记录
+
+### 0.3.0-dev
+
+2026-12-18，调试 APK SHA256 为 `72c3633a7567252c8218a3572e0452b12125e95a79ca671c2cc82185fa3a2bd1`。干净构建、宿主验证、真机基础回归和连续三次图形冷启动均通过。Debian 原版驱动在该配置下枚举失败（VkResult -3）。DD-Turnip 识别为 Turnip Adreno (TM) 660、Mesa 27.0.0-devel e2ab6687d5、Vulkan 1.3.363。进程持有 /dev/kgsl-3d0。每轮 65,536 个像素全部匹配，线性 DMA-BUF 行距 1,024 字节，256 行均匹配。首帧 RGBA 原始文件 SHA256 为 `65390a72efe3a1286a27e28b8b51825f0faacf6008a31770e6bd4636b47314f1`。
 
 ### 0.2.0-dev
 

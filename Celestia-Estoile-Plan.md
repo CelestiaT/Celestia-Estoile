@@ -92,3 +92,9 @@
 | M2d | 数位笔事件传递与校准 | 比较 Android 原始样本和嵌套客户端的连续压力及倾角，记录丢样情况 |
 
 下一轮先保持 M1 终端可用，M2a 与 M2b 分别验证后再合并。完整 Plasma 安装和服务编排留在 M3。
+
+## 6. M2a 真机结论与 M2b 入口
+
+2026-12-18 在 DBY2-W00 上完成 M2a。Debian 原版 Freedreno 在本次配置中未枚举到 GPU。选择 Linux DD-Turnip 0.3.4 作为后续测试基线，已验证图形队列提交、实际 KGSL 文件描述符、离屏渲染、回读和线性 DMA-BUF 导出。详见 [M2a 记录](README.md#030-dev)。
+
+下一项 M2b 先让真正的 Wayland 客户端通过私有 wayland-0 套接字提交 wl_shm 图案，验证 Android Surface 显示、缩放、退后台恢复和输入坐标。随后 M2c 再测试跨进程传递 DMA-BUF 文件描述符、Android 导入、同步与释放。当前 ImageView 预览仅验证了 CPU 回读路径。手写笔的压力与倾角主观校准在 M2d 进行。

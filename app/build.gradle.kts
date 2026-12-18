@@ -9,8 +9,8 @@ android {
         applicationId = "org.celestia.estoile"
         minSdk = 28
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0-dev"
+        versionCode = 3
+        versionName = "0.3.0-dev"
         ndk { abiFilters += "arm64-v8a" }
     }
     packaging.jniLibs {
@@ -20,6 +20,7 @@ android {
     sourceSets["main"].apply {
         assets.directories.add("build/runtime/assets")
         assets.directories.add("build/base")
+        assets.directories.add("build/graphics")
         jniLibs.directories.add("build/runtime/jniLibs")
     }
 }
@@ -46,3 +47,14 @@ val prepareBase by tasks.registering(Exec::class) {
     commandLine("python3", "tools/base.py")
 }
 tasks.named("preBuild") { dependsOn(prepareBase) }
+
+val prepareGpu by tasks.registering(Exec::class) {
+    dependsOn(prepareRuntime)
+    workingDir(rootDir)
+    inputs.files(rootProject.fileTree("graphics"), rootProject.file("tools/gpu.sh"),
+        rootProject.file("tools/prepare-gpu.sh"), rootProject.file("tools/runtime.sh"),
+        rootProject.file("build/debian/packages.sha256"))
+    outputs.dir(layout.buildDirectory.dir("graphics"))
+    commandLine("bash", "tools/gpu.sh")
+}
+tasks.named("preBuild") { dependsOn(prepareGpu) }

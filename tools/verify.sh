@@ -25,7 +25,12 @@ with zipfile.ZipFile(sys.argv[1]) as apk:
     trust.load_verify_locations(cadata=ca)
     assert trust.cert_store_stats()['x509'] == ca.count('BEGIN CERTIFICATE') > 100
     print('Debian base, PTY, APT sources and TLS bundle passed')
-    for path in apk.namelist() + root.namelist() + base.namelist():
+    gpu = zipfile.ZipFile(io.BytesIO(apk.read('assets/vulkan.zip')))
+    for name in ('gpu-probe', 'libvulkan.so.1', 'debian.so', 'turnip.so'):
+        elf = gpu.read(name)
+        assert elf[:6] == b'\x7fELF\x02\x01' and int.from_bytes(elf[18:20], 'little') == 183, name
+    assert 'licenses/dd-turnip/NOTICE' in gpu.namelist()
+    for path in apk.namelist() + root.namelist() + base.namelist() + gpu.namelist():
         assert not any(s in path.lower() for s in ('proot', 'steam', 'proton', 'wine', 'qemu')), path
 PY
 bash tests/smoke.sh

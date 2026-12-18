@@ -52,9 +52,41 @@ class MainActivity : Activity() {
         }
         terminal("打开 Debian 终端", false)
         terminal("APT 维护终端 · 模拟 root", true)
+        val gpu = Button(this).apply { text = "验证 Adreno 660 离屏绘制" }
+        panel.addView(gpu)
         val log = label("",14f)
+        val preview = ImageView(this).apply {
+            visibility = View.GONE
+            adjustViewBounds = true
+            maxHeight = (200 * dp).toInt()
+        }
+        panel.addView(preview)
+        gpu.setOnClickListener {
+            gpu.isEnabled = false
+            run.isEnabled = false
+            preview.visibility = View.GONE
+            log.text = ""
+            Thread {
+                try {
+                    val frame = GpuProbe.run(applicationContext) { line ->
+                        runOnUiThread { log.append("$line\n") }
+                    }
+                    runOnUiThread {
+                        preview.setImageBitmap(frame)
+                        preview.visibility = View.VISIBLE
+                        log.append("GPU 离屏绘制通过")
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread { log.append("失败 · ${e.message}") }
+                } finally {
+                    runOnUiThread { gpu.isEnabled = true; run.isEnabled = true }
+                }
+            }.start()
+        }
         run.setOnClickListener {
             run.isEnabled = false
+            gpu.isEnabled = false
+            preview.visibility = View.GONE
             log.text = ""
             Thread {
                 fun report(line: String) = runOnUiThread { log.append("$line\n") }
@@ -63,7 +95,7 @@ class MainActivity : Activity() {
                 } catch (e: Exception) {
                     report("失败 · ${e.message}")
                 } finally {
-                    runOnUiThread { run.isEnabled = true }
+                    runOnUiThread { run.isEnabled = true; gpu.isEnabled = true }
                 }
             }.start()
         }
