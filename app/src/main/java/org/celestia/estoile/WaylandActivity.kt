@@ -69,9 +69,9 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
     private val queue = ConcurrentLinkedQueue<() -> Unit>()
     private var penSession: KWinSession? = null // Worker only.
     internal fun onDesktop(action: (KWinSession) -> Unit) {
-        queue.add { penSession?.let(action) }
+        enqueue { penSession?.let(action) }
     }
-    private val pen = PenInput { bytes -> queue.add { penSession?.writePen(bytes) } }
+    private val pen = PenInput { bytes -> enqueue { penSession?.writePen(bytes) } }
     private val lock = Any()
     private var output: SurfaceHolder? = null
     private var area = Rect()
@@ -112,6 +112,15 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
             gravity = Gravity.CENTER_VERTICAL
             addView(Button(context).apply { text = "返回"; setOnClickListener { finish() } })
             addView(status, LinearLayout.LayoutParams(0, -2, 1f))
+            if (preview) addView(Button(context).apply {
+                text = "试笔"
+                setOnClickListener {
+                    onDesktop { desktop ->
+                        val opened = desktop.togglePenTarget()
+                        runOnUiThread { text = if (opened) "结束试笔" else "试笔" }
+                    }
+                }
+            })
             if (plasma) addView(toggle)
         })
         if (kwin && !quick && !plasma) status.setOnLongClickListener { pen.replay(area); true }
@@ -184,9 +193,13 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
 
     internal fun send(kind: Int, x: Int, y: Int, code: Int = 0) {
         val time = SystemClock.uptimeMillis().toInt()
-        queue.add {
+        enqueue {
             penSession?.input(kind, x, y, code, time) ?: WaylandBridge.input(kind, x, y, code, time)
         }
+    }
+
+    private fun enqueue(action: () -> Unit) {
+        queue.add(action)
         if (stream) synchronized(wakeLock) {
             wakeWriter?.let {
                 try {
@@ -212,7 +225,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
     private fun handle(e: MotionEvent): Boolean {
         if (area.isEmpty) return true
         val action = e.actionMasked
-        if (kwin && !preview) {
+        if (kwin) {
             val index = if (action == MotionEvent.ACTION_MOVE)
                 (0 until e.pointerCount).firstOrNull { e.getToolType(it) == MotionEvent.TOOL_TYPE_STYLUS }
             else e.actionIndex.takeIf { e.getToolType(it) == MotionEvent.TOOL_TYPE_STYLUS }

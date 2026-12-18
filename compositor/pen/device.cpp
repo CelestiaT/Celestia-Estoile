@@ -45,12 +45,24 @@ public:
         QPointF p(s.x, s.y);
         const auto time = std::chrono::milliseconds(s.ms);
         auto emitEvent = [&](auto signal, double pressure) {
+#ifdef ESTOILE_KWIN68
+            // 6.8 replaced tipNear by a slider axis for motion and tip.
+            (this->*signal)(p, pressure, s.tiltX, s.tiltY, 0, 0, down, 0, &pen, time, this);
+#else
             (this->*signal)(p, pressure, s.tiltX, s.tiltY, 0, 0, down, near, &pen, time, this);
+#endif
+        };
+        auto proximity = [&] {
+#ifdef ESTOILE_KWIN68
+            tabletToolProximityEvent(p, s.tiltX, s.tiltY, 0, 0, near, 0, &pen, time, this);
+#else
+            emitEvent(&InputDevice::tabletToolProximityEvent, 0);
+#endif
         };
         if (!near) {
             if (s.phase >= 3) return;
             near = true;
-            emitEvent(&InputDevice::tabletToolProximityEvent, 0);
+            proximity();
         }
         bool contact = s.phase == 1 || s.phase == 2;
         if (contact != down) {
@@ -63,7 +75,7 @@ public:
         }
         if (s.phase == 4) {
             near = false;
-            emitEvent(&InputDevice::tabletToolProximityEvent, 0);
+            proximity();
         }
     }
 };

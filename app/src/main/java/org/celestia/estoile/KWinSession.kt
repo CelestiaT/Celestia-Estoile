@@ -18,7 +18,8 @@ internal class KWinSession(
     private val plasma: Boolean,
     private val width: Int,
     private val preview: Boolean = false,
-    private val previewScale: Int = if (preview) PlasmaProfile.previewScale(context) else 120
+    private val previewScale: Int = if (preview) PlasmaProfile.previewScale(context) else 120,
+    private val tracePen: Boolean = !plasma
 ) : AutoCloseable {
     private val root = when {
         plasma -> PlasmaProfile.root(context, preview)
@@ -82,7 +83,6 @@ internal class KWinSession(
     }
 
     fun writePen(bytes: ByteArray) {
-        if (preview) return
         if (scale != 1f) {
             val sample = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
             // Sample.x/y follow the int64 timestamp and int32 phase.
@@ -95,12 +95,12 @@ internal class KWinSession(
     private fun startWriter(process: Process) {
         writer = kotlin.concurrent.thread(name = "EstoilePen") {
             try {
-                File(logs, "pen.bin").outputStream().use { trace ->
+                (if (tracePen) File(logs, "pen.bin").outputStream() else null).use { trace ->
                     var count = 0
                     val out = process.outputStream
                     while (!Thread.currentThread().isInterrupted) {
                         val sample = samples.take()
-                        if (count++ < 4096) trace.write(sample)
+                        if (count++ < 4096) trace?.write(sample)
                         out.write(sample)
                         out.flush()
                     }
@@ -131,9 +131,11 @@ internal class KWinSession(
             QuickImage.unpack(root, context.assets.open("kwin.zip"))
             stamp.writeText(apk)
         }
-        val module = File(lib, if (preview) "kgsl68.so" else "libestoile-pen.so")
-        context.assets.open("wayland/${module.name}").use { src -> module.outputStream().use { src.copyTo(it) } }
-        if (!quick && !plasma) {
+        val modules = if (preview) listOf("kgsl68.so", "libestoile-pen68.so") else listOf("libestoile-pen.so")
+        for (name in modules) {
+            context.assets.open("wayland/$name").use { src -> File(lib, name).outputStream().use { src.copyTo(it) } }
+        }
+        if (!quick && (!plasma || preview)) {
             val client = File(root, "usr/bin/estoile-target")
             context.assets.open("wayland/target").use { src -> client.outputStream().use { src.copyTo(it) } }
             check(client.setExecutable(true, true))
@@ -143,6 +145,20 @@ internal class KWinSession(
         run.mkdirs()
         Os.chmod(run.path, 448)
         listOf("bus","wayland-1").forEach { File(run,it).delete() }
+    }
+
+    private var penTarget: Process? = null
+
+    fun togglePenTarget(): Boolean {
+        check(preview)
+        val current = penTarget
+        if (current?.isAlive == true) {
+            current.destroy()
+            penTarget = null
+            return false
+        }
+        penTarget = launch("estoile-target")
+        return true
     }
 
     internal fun launch(name: String, vararg args: String, report: String = name): Process {
@@ -155,14 +171,17 @@ internal class KWinSession(
         val ld = File(lib,"ld-linux-aarch64.so.1")
         val exec = File(context.applicationInfo.nativeLibraryDir, "libddexec.so")
         val libraries = if (plasma) "$lib:$lib/libproxy:$lib/pulseaudio:$root/usr/lib" else "$graphics:$lib:$lib/libproxy:$root/usr/lib"
-        val pb = ProcessBuilder(exec.path, ld.path, ld.path, "--library-path",
+        // glibc --preload is local to this exec. Plasma Keyboard and other
+        // children must never inherit KWin's private ABI or udev overrides.
+        val preload = if (preview && name == "kwin_wayland")
+            arrayOf("--preload", "$lib/kgsl68.so:$lib/libestoile-pen68.so") else emptyArray()
+        val pb = ProcessBuilder(exec.path, ld.path, ld.path, *preload, "--library-path",
             libraries, "--argv0", guestPath, exe.path, *args)
         pb.directory(File(shell.cwd)).redirectErrorStream(true).redirectOutput(File(logs,"$report.log"))
         pb.environment().apply {
             clear()
             for (entry in shell.env) put(entry.substringBefore('='), entry.substringAfter('='))
             if (preview && name == "kwin_wayland") {
-                put("LD_PRELOAD", getValue("LD_PRELOAD") + ":$lib/kgsl68.so")
                 put("KWIN_RENDER_NODES", "/dev/kgsl-3d0")
                 put("MESA_LOADER_DRIVER_OVERRIDE", "zink")
                 put("GALLIUM_DRIVER", "zink")
@@ -215,7 +234,7 @@ internal class KWinSession(
         }
         return pb.start().also {
             children.add(it)
-            if (!preview && name == "kwin_wayland") startWriter(it) else it.outputStream.close()
+            if (name == "kwin_wayland") startWriter(it) else it.outputStream.close()
         }
     }
 

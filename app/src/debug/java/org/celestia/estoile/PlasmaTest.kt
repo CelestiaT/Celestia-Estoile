@@ -11,12 +11,14 @@ import java.io.File
  * Only the app's own KWin framebuffer is captured. */
 class PlasmaTest : Instrumentation() {
     private var preview = false
+    private var penTest = false
     private var apps = false
     private var scaleTest = false
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         preview = arguments?.getString("preview") == "68"
+        penTest = preview && arguments?.getString("pen") == "yes"
         apps = arguments?.getString("apps") == "yes"
         scaleTest = arguments?.getString("scale") == "yes"
         start()
@@ -38,7 +40,7 @@ class PlasmaTest : Instrumentation() {
         val w = PlasmaProfile.DEFAULT_WIDTH
         val h = w * 5 / 8
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) }
-        KWinSession(targetContext, false, true, w, preview, if (preview && scaleTest) 150 else 120).use { session ->
+        KWinSession(targetContext, false, true, w, preview, if (preview && scaleTest) 150 else 120, tracePen = penTest).use { session ->
             session.run { kwin, _ ->
                 var frames = 0
                 var baseline: IntArray? = null
@@ -76,6 +78,21 @@ class PlasmaTest : Instrumentation() {
                 val names = session.sessionNames()
                 for (service in listOf("org.kde.KWin", "org.kde.plasmashell", "org.kde.ActivityManager", "org.kde.kded6")) {
                     check("\"$service\"" in names) { "Missing $service" }
+                }
+                if (penTest) {
+                    check(session.togglePenTarget())
+                    pump(2200)
+                    val log = File(dir, "estoile-target.log")
+                    val logical = if (scaleTest) 1536 else 1920
+                    check("configured ${logical}x${logical*5/8}" in log.readText()) { log.readText().takeLast(500) }
+                    PenInput(session::writePen).replay(android.graphics.Rect(0, 0, w, h), w, h)
+                    pump(1200)
+                    check("pen out" in log.readText()) { log.readText().takeLast(500) }
+                    capture("pen")
+                    check(!session.togglePenTarget())
+                    pump(1000)
+                    result.putInt("frames", frames)
+                    return@run
                 }
                 if (scaleTest) {
                     fun apply(value: Float) {

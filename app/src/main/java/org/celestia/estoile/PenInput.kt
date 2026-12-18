@@ -56,7 +56,7 @@ internal class PenInput(private val send: (ByteArray) -> Unit) {
     }
 
     // Long press the test header to replay a batched Android stroke without hardware.
-    fun replay(area: Rect) {
+    fun replay(area: Rect, width: Int = 1280, height: Int = 800) {
         if (active || area.isEmpty) return
         val start = SystemClock.uptimeMillis() - 100
         val prop = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_STYLUS }
@@ -75,7 +75,7 @@ internal class PenInput(private val send: (ByteArray) -> Unit) {
         }
         fun event(action: Int, n: Int) = MotionEvent.obtain(start, start+n*10, action, 1,
             arrayOf(prop), arrayOf(coords(n)), 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_STYLUS, 0)
-        fun dispatch(e: MotionEvent) { handle(e, 0, area); e.recycle() }
+        fun dispatch(e: MotionEvent) { handle(e, 0, area, width, height); e.recycle() }
         dispatch(event(MotionEvent.ACTION_DOWN, 0))
         val move = event(MotionEvent.ACTION_MOVE, 1)
         for (n in 2..7) move.addBatch(start+n*10, arrayOf(coords(n)), 0)
