@@ -154,4 +154,39 @@ M2d 将参考 Celestia-Slate 的设备适配，先记录 Android 历史样本、
 
 ## 14. M2d 横屏倾角校准
 
-用户在 0.10.0-dev 实测笔杆向右时蓝点向下，笔杆向下时蓝点向右。两轴互换且符号保持。0.10.1-dev 在 Android 采样端统一改为 X = −tilt × sin(orientation)、Y = tilt × cos(orientation)，右为 +X，下为 +Y。启动页诊断和传给 KWin 的历史及当前样本共享同一转换，压力与笔尖位置保持原映射。回放按右、下、左、上循环两次，读取内层 tablet-v2 的有符号倾角。实笔方向仍需用户确认。
+用户在 0.10.0-dev 实测笔杆向右时蓝点向下，笔杆向下时蓝点向右。两轴互换且符号保持。0.10.1-dev 在 Android 采样端统一改为 X = −tilt × sin(orientation)、Y = tilt × cos(orientation)，右为 +X，下为 +Y。启动页诊断和传给 KWin 的历史及当前样本共享同一转换，压力与笔尖位置保持原映射。回放按右、下、左、上循环两次，读取内层 tablet-v2 的有符号倾角。用户已用 M-Pencil 确认修正后的方向正确。
+
+## 15. M3 Plasma 6 桌面实施计划
+
+### 起点与目标
+
+以 `55d3cbf`（0.10.1-dev）作为可回退基线。DBY2-W00 的 M-Pencil 横屏倾角方向已由用户复验。保留两种准星测试及原有终端用于定位回归。实物键鼠、长时间笔迹丢样率、Krita 应用内压感和 KWin GPU 合成仍待验证。前三者可在具备条件后补测，均不影响先验证桌面启动。
+
+M3 的首个可见成果是 1280 × 800 横屏桌面，包含壁纸、底部面板、应用启动器、任务管理器和时钟，能用触摸或笔打开、切换和关闭窗口。最终验收还包括普通用户持久会话、应用、中文输入、剪贴板、文件保存、音频、注销与重启。始终限定 Debian 13 ARM64、Snapdragon 888 / Adreno 660、Android 应用权限和 NativeGuest。保留用户自行配置 APT 软件的能力。首轮仅运行原生 Wayland 客户端。
+
+### 已核对的差距
+
+- 本地已验证的 trixie arm64 索引中，`plasma-workspace 6.3.6-2` 直接依赖 36 个 qml6 模块。`plasma-desktop 6.3.6-1`、对应的两个 data 包、`qt6-wayland`、`plasma-integration`、Breeze 与 `kio6` 是首批核对对象。以 Debian 依赖解析结果为准，避免误选 KF5 的 kio。不要按包名手工裁掉硬依赖。系统服务的安装、启动和可用性分别记录。
+- [现有打包脚本](tools/kwin.py) 从三个 ELF 入口追踪动态库。实查当前 kwin.zip，Qt 平台插件、QML 模块、D-Bus 激活文件与 Plasma 资源四类目录均为空。现有 APK 约 170 MiB，完整桌面另做带版本和校验信息的本地镜像，首轮通过 ADB 导入调试应用私有目录，避免每次改宿主都重装大镜像。
+- [KWinSession](app/src/main/java/org/celestia/estoile/KWinSession.kt) 只把准星客户端指向 wayland-1。[会话总线](desktop/session.conf) 没有服务激活目录。必须分别处理宿主输出、内层环境、子进程继承和按需启动，并验证由应用菜单启动的进程。
+- 参考 [DroidDeck 会话脚本](DroidDeck/tools/linuxfs/desktop/droiddeck-desktop) 的 XDG 环境、布局初始化和会话收尾，沿用 [KWin 包装脚本](DroidDeck/tools/linuxfs/desktop/kwin_wayland_wrapper) 的双 socket 语义。暂由 Android 直接管理唯一的 KWin，避免再次调用会拉起合成器的整套启动入口。保留已验证的笔输入管道，仅 KWin 加载适配模块。排除上游游戏布局、商店与相关服务。
+
+### 分步交付与验收
+
+| 步骤 | 实施内容 | 通过标准 |
+|---|---|---|
+| M3a 镜像与 Qt 客户端 | 生成签名索引对应的依赖、版本、SHA256、许可及容量清单。先试用已配置的 Debian 基础层，在构建机验证 ARM64 包配置方法。提供独立桌面测试入口与最小 Qt Quick 窗口 | 冷启动不依赖联网。Qt Wayland 插件、QML Controls、字体和图标可用。点击按钮可改变窗口内容，截图与日志一致。原终端和 KWin 准星回归通过 |
+| M3b 桌面首屏 | 先启动会话 D-Bus、外层 wayland-0、KWin，再检查 wayland-1 和 org.kde.KWin。更新 D-Bus 激活环境，准备服务索引，按需启动 kded6、kactivitymanagerd 等，最后启动 plasmashell | 同一总线有 KWin 和 Plasma Shell。桌面、面板和时钟可见，启动器能打开 Qt 测试窗口，窗口可关闭。切后台再恢复仍可操作 |
+| M3c 应用与持久化 | 补齐窗口装饰、光标、应用菜单、KIO、Dolphin、Konsole、Kate 和中文字体。测试面板布局只在首次启动生成。确认终端与桌面的软件包和用户目录策略后再合并入口 | 从菜单启动三款程序，任务栏切换、移动和缩放正常。Kate 保存中文文件，Dolphin 和 Konsole 可见。注销重开后文件、布局和设置保留。普通终端与 APT 维护入口仍可用 |
+| M3d 三类输入与系统交互 | 补齐键盘映射、修饰键、滚轮、长按、双指滚动、Android IME 文本提交和焦点管理。接入双向文本剪贴板与应用私有音频输出桥 | 中文候选上屏、退格与组合键、跨端复制粘贴、音频播放与后台暂停通过。回归笔压和倾角并用 Krita 做专项验证。暂缺实体键鼠时分别记录注入结果和待测项 |
+| M3e 入口与退出 | 默认进入桌面，保留诊断和恢复入口。按应用、Shell、会话服务、KWin、外层服务和总线顺序退出。验证异常中断后的恢复 | 有未保存内容时可取消注销。正常退出无残留进程或 socket。应用重开、系统回收后重启及离线启动均成功，用户文件保留。满足第 4 节 M3 验收后进入 M4 |
+
+### M3a 首轮工作清单
+
+1. 构建和安装前复核可用空间，分别估算下载、解包、暂存和回退所需容量。准备时通过 run-as 核对平板应用私有分区约余 32 GiB，开发机约余 47 GiB。开发机有工作区 QEMU，尚未发现 mmdebstrap 或 debootstrap。先验证现有 trixie-slim 与 dpkg 配置路线，记录必须在构建机执行的维护脚本。QEMU 仅供构建机使用。
+2. 对照现有 Debian 基础层、graphics 锁文件与 desktop 锁文件检查重复库和 Qt 私有 ABI。保持 KWin 6.3.6 与笔模块配套，检查 Qt 插件路径、qmldir、字体缓存与 D-Bus 服务文件。输出包清单、未解析依赖和磁盘占用，保留来源。完整系统要求 dpkg 数据库与实际文件一致，并检查 `dpkg --audit` 和 `apt-get check`。
+3. 系统镜像在应用私有持久目录分版本暂存，校验后切换，运行时 socket 与日志分离。试验阶段使用独立测试 HOME，不修改 files/trixie、files/home/celestia 或 cache/kwroot。迁移前记录用户安装包和配置，提供备份与回退，禁止用桌面镜像直接覆盖现有 APT 系统。
+4. 普通用户的桌面进程统一继承 `WAYLAND_DISPLAY=wayland-1`、`QT_QPA_PLATFORM=wayland`、相同的 XDG_RUNTIME_DIR 和私有会话总线。仅 KWin 消费外层 wayland-0。检查由 D-Bus、KIO 与菜单派生的进程能否继续通过 libddexec 和 NativeGuest 执行。按就绪事件和超时推进，记录首个失败组件和退出码。
+5. 首屏继续用 QPainter 与 Qt Quick 软件后端。记录冷启动、首屏、菜单响应、拖动帧间隔和内存。保留 Turnip、Zink 和共享显存测试作对照。对照 DroidDeck 的 KWin 补丁单独验证 KGSL、DMA-BUF v4 反馈与同步，只有确认真实渲染器、稳定呈现和负载收益后才切换默认后端。
+
+M3a 交付时先提供可复现构建命令、镜像清单、安装与回退说明、Qt 实机截图及回归结果。M3b 再请用户实际体验桌面布局、字号、触控目标大小和拖动手感。

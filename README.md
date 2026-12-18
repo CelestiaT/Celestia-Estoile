@@ -2,6 +2,8 @@
 
 面向 Snapdragon 888 / Adreno 660 的横屏 Debian 13 桌面移植。当前版本 0.10.1-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制、DMA-BUF 跨进程传递、Turnip 直接渲染到 Android HardwareBuffer、Wayland 单窗口输入、linux-dmabuf 连续呈现、Zink 桌面 OpenGL 窗口和嵌套 KWin 6。Plasma Shell 尚未集成。详见 [移植计划](Celestia-Estoile-Plan.md)。
 
+下一阶段见 [M3 Plasma 6 桌面实施计划](Celestia-Estoile-Plan.md#15-m3-plasma-6-桌面实施计划)。
+
 ## 使用终端
 
 首次打开任一终端，会从 APK 内置的 Debian 官方 trixie-slim 镜像安装 78 个基础软件包的已配置文件系统。安装先写入临时目录，完成后整目录改名。持久系统在应用私有 files/trixie，普通用户家目录映射到 files/home/celestia。覆盖更新 APK 保留这些目录，卸载应用或清除应用数据会删除它们。独立的诊断按钮不会重装持久系统。
@@ -135,7 +137,7 @@ QEMU_AARCH64="$PWD/build/usr/bin/qemu-aarch64" tools/verify.sh
 
 ### 0.10.1-dev
 
-调试 APK SHA256 为 `02db1e4858e68a4174bb9248ef7873cd84a03b1d05cbf03e0038aba943081f4a`。按实笔反馈交换横屏倾角轴。平板上的四向合成回放通过，连同 ADB 触控笔拖动共 88 条接触及抬笔位置样本匹配。KWin 触摸、模拟键鼠、后台恢复和重开回归通过。校准后的实笔方向待确认。
+调试 APK SHA256 为 `02db1e4858e68a4174bb9248ef7873cd84a03b1d05cbf03e0038aba943081f4a`。按实笔反馈交换横屏倾角轴。平板上的四向合成回放通过，连同 ADB 触控笔拖动共 88 条接触及抬笔位置样本匹配。KWin 触摸、模拟键鼠、后台恢复和重开回归通过。用户已确认校准后的实笔方向正确。
 
 ### 0.10.0-dev
 
