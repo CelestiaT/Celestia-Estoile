@@ -11,7 +11,7 @@
 typedef struct wl_resource Resource;
 static struct wl_display *display;
 static struct wl_client *owner;
-static Resource *surface, *xdg, *top, *pointer, *touch, *keyboard, *buffer, *callback;
+static Resource *surface, *xdg, *top, *pointer, *touch, *keyboard, *buffer;
 static struct wl_listener gone, in_use;
 static int nested, swap_rb, pixels_updated;
 static jlong transfer_ns;
@@ -44,7 +44,7 @@ JNI(logicalWidth)(JNIEnv *e, jobject self) { return logical_width; }
 static Resource *sampling, *cursor;
 static int width, height, keyfd, configured, dirty, focused;
 static uint32_t serial;
-static int committed, last_kind;
+static int last_kind;
 // Valid only for the duration of step().
 static JNIEnv *env;
 static jobject bitmap;
@@ -60,7 +60,7 @@ static void drop(Resource *r) {
 static Resource *make_version(struct wl_client *client, uint32_t id, const struct wl_interface *type,
                         const void *impl, Resource **slot, int version) {
     if (client != owner || (slot && *slot)) {
-        wl_client_post_implementation_error(client, "single window only");
+        wl_client_post_implementation_error(client, "unexpected duplicate or foreign %s", type->name);
         return NULL;
     }
     Resource *r = wl_resource_create(client, type, version, id);
@@ -96,6 +96,24 @@ JNI(release)(JNIEnv *e, jobject self) {
 }
 static void region(ARGS, Resource *r);
 static void ignore_rect(ARGS, int32_t x, int32_t y, int32_t w, int32_t h);
+// KWin can submit more than one frame during a single dispatch. Requests
+// belong to the next parent commit, even across separate dispatch calls.
+static struct wl_list pending_frames, pending_feedback, frames, feedbacks;
+
+static void unlink_request(Resource *r) {
+    wl_list_remove(wl_resource_get_link(r));
+}
+static void enqueue(struct wl_client *client, uint32_t id, const struct wl_interface *type,
+                    struct wl_list *queue) {
+    Resource *r = create(client, id, type, NULL, NULL);
+    if (!r) return;
+    wl_resource_set_destructor(r, unlink_request);
+    wl_list_insert(queue->prev, wl_resource_get_link(r));
+}
+static void append_requests(struct wl_list *dst, struct wl_list *src) {
+    wl_list_insert_list(dst->prev, src);
+    wl_list_init(src);
+}
 #include "nested68.h"
 static void attach(ARGS, Resource *next, int32_t x, int32_t y) {
     if (nested && (!next || next == pixel)) {
@@ -135,7 +153,7 @@ static void frame(ARGS, uint32_t id) {
         if (r) { wl_callback_send_done(r,0); wl_resource_destroy(r); }
         return;
     }
-    create(client, id, &wl_callback_interface, NULL, &callback);
+    enqueue(client, id, &wl_callback_interface, &pending_frames);
 }
 static uint32_t next_serial(void) { return wl_display_next_serial(display); }
 
@@ -242,7 +260,16 @@ static void commit(ARGS) {
     if (dirty) have_frame = last_kind == 1 || (nested && !bitmap);
     left = width; upper = height;
     right = lower = 0;
-    if (callback || present) committed = 1;
+    append_requests(&frames, &pending_frames);
+    // Only the latest submitted image will be shown by the Android host.
+    if (!wl_list_empty(&pending_feedback)) {
+        while (!wl_list_empty(&feedbacks)) {
+            Resource *old = wl_resource_from_link(feedbacks.next);
+            wp_presentation_feedback_send_discarded(old);
+            wl_resource_destroy(old);
+        }
+        append_requests(&feedbacks, &pending_feedback);
+    }
 }
 static void region(ARGS, Resource *r) {}
 static void scale(ARGS, int32_t value) {
@@ -339,7 +366,11 @@ JNI(open)(JNIEnv *e, jobject self, jstring path, jint w, jint h, jint fd, jlong 
     width = w; height = h; keyfd = fd;
     left = width; upper = height; right = lower = 0;
     current_scale = pending_scale = 1;
-    serial = configured = focused = committed = have_frame = 0;
+    serial = configured = focused = have_frame = 0;
+    wl_list_init(&pending_frames);
+    wl_list_init(&pending_feedback);
+    wl_list_init(&frames);
+    wl_list_init(&feedbacks);
     gone.notify = forget;
     display = wl_display_create();
     if (!display || wl_display_init_shm(display) || !publish(&wl_compositor_interface) ||
@@ -353,20 +384,24 @@ JNI(open)(JNIEnv *e, jobject self, jstring path, jint w, jint h, jint fd, jlong 
 }
 JNI(step)(JNIEnv *e, jobject self, jobject dst, jint time, jint timeout) {
     // The previous frame has been submitted to Android before the next step.
-    if (present && committed) {
+    if (!wl_list_empty(&feedbacks)) {
         // wp_presentation uses CLOCK_MONOTONIC, not wl_callback's wrapping
         // 32-bit millisecond timestamp. Keep sub-millisecond scheduling data.
         uint64_t stamp = nanos();
         uint64_t sec = stamp / 1000000000;
-        wp_presentation_feedback_send_presented(present,sec >> 32,(uint32_t)sec,stamp % 1000000000,
-                                               16666667,0,++sequence,0);
-        wl_resource_destroy(present);
+        ++sequence;
+        while (!wl_list_empty(&feedbacks)) {
+            Resource *present = wl_resource_from_link(feedbacks.next);
+            wp_presentation_feedback_send_presented(present,sec >> 32,(uint32_t)sec,stamp % 1000000000,
+                                                   16666667,0,sequence,0);
+            wl_resource_destroy(present);
+        }
     }
-    if (committed && callback) {
+    while (!wl_list_empty(&frames)) {
+        Resource *callback = wl_resource_from_link(frames.next);
         wl_callback_send_done(callback, time);
         wl_resource_destroy(callback);
     }
-    committed = 0;
     env = e; bitmap = dst; dirty = 0;
     wl_display_flush_clients(display);
     int rc = wl_event_loop_dispatch(wl_display_get_event_loop(display), timeout);

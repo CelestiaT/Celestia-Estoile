@@ -15,7 +15,7 @@ static const struct wp_fractional_scale_manager_v1_interface scales = {
 #include "presentation-time.h"
 #include "single-pixel-buffer-v1.h"
 #include "pointer-constraints-unstable-v1.h"
-static Resource *present, *pixel;
+static Resource *pixel;
 static uint32_t sequence;
 static void position(ARGS, int32_t x, int32_t y) {}
 static void noop(ARGS) {}
@@ -46,7 +46,7 @@ static const struct wp_single_pixel_buffer_manager_v1_interface pixels = {
     .destroy=destroy,.create_u32_rgba_buffer=single
 };
 static void feedback(ARGS,Resource *s,uint32_t id) {
-    create(client,id,&wp_presentation_feedback_interface,NULL,&present);
+    enqueue(client,id,&wp_presentation_feedback_interface,&pending_feedback);
 }
 static const struct wp_presentation_interface timing = {.destroy=destroy,.feedback=feedback};
 static void constraint(ARGS,uint32_t id,Resource *s,Resource *p,Resource *r,uint32_t life) {
