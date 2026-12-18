@@ -12,17 +12,21 @@ static struct wl_compositor *compositor;
 static struct wl_shm *shm;
 static struct xdg_wm_base *wm;
 static struct wl_surface *surface;
-static struct wl_buffer *buffer;
-static uint32_t *pixels, *background;
-static int w, h, x, y, busy, dirty, pressed;
+struct slot { struct wl_buffer *buffer; uint32_t *pixels; int busy; };
+static struct slot slots[2];
+static uint32_t *background;
+static int w, h, x, y, dirty, pressed;
 static unsigned events;
 #define trace(...) do { if (events < 4096) { events++; printf(__VA_ARGS__); } } while (0)
 
 static void redraw(void) {
     dirty = 1;
-    if (busy || !buffer) return;
+    // KWin can retain the current buffer until the next commit.
+    struct slot *slot = &slots[slots[0].busy];
+    if (slot->busy || !slot->buffer) return;
+    uint32_t *pixels = slot->pixels;
     dirty = 0;
-    busy = 1;
+    slot->busy = 1;
     // Reuse the grid. Only the crosshair and rings change with input.
     memcpy(pixels, background, w*h*4);
     uint32_t accent = pressed ? 0xffffb765 : 0xff56ecd4;
@@ -45,23 +49,24 @@ static void redraw(void) {
             pixels[j*w+i] = c;
         }
     }
-    wl_surface_attach(surface, buffer, 0, 0);
+    wl_surface_attach(surface, slot->buffer, 0, 0);
     wl_surface_damage(surface, 0, 0, w, h);
     wl_surface_commit(surface);
 }
 static void released(EVENT(wl_buffer)) {
-    busy = 0;
+    ((struct slot *)data)->busy = 0;
     if (dirty) redraw();
 }
 static const struct wl_buffer_listener buffers = {.release=released};
 
 static void configure(EVENT(xdg_surface), uint32_t serial) {
     xdg_surface_ack_configure(object, serial);
-    if (buffer || w <= 0 || h <= 0 || w > 4096 || h > 4096) exit(2);
+    if (slots[0].buffer) return;
+    if (w <= 0 || h <= 0 || w > 4096 || h > 4096) exit(2);
     char path[] = "/tmp/estoile-XXXXXX";
     int fd = mkstemp(path), size = w*h*4;
-    if (fd < 0 || unlink(path) || ftruncate(fd, size)) { perror("shm file"); exit(3); }
-    pixels = mmap(NULL, size, PROT_READ|PROT_WRITE, MAP_SHARED, fd, 0);
+    if (fd < 0 || unlink(path) || ftruncate(fd, size*2)) { perror("shm file"); exit(3); }
+    uint32_t *pixels = mmap(NULL, size*2, PROT_READ|PROT_WRITE, MAP_SHARED, fd, 0);
     if (pixels == MAP_FAILED) { perror("shm map"); exit(4); }
     background = malloc(size);
     if (!background) exit(5);
@@ -77,17 +82,20 @@ static void configure(EVENT(xdg_surface), uint32_t serial) {
             background[j*w+i] = c;
         }
     }
-    struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, size);
+    struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, size*2);
     close(fd);
-    buffer = wl_shm_pool_create_buffer(pool, 0, w, h, w*4, WL_SHM_FORMAT_XRGB8888);
+    for (int i = 0; i < 2; i++) {
+        slots[i].pixels = pixels + i*w*h;
+        slots[i].buffer = wl_shm_pool_create_buffer(pool, i*size, w, h, w*4, WL_SHM_FORMAT_XRGB8888);
+        wl_buffer_add_listener(slots[i].buffer, &buffers, &slots[i]);
+    }
     wl_shm_pool_destroy(pool);
-    wl_buffer_add_listener(buffer, &buffers, NULL);
     x = w/2; y = h/2;
     printf("configured %dx%d\n", w, h);
     redraw();
 }
 static void dimensions(EVENT(xdg_toplevel), int32_t width, int32_t height, struct wl_array *states) {
-    w = width; h = height;
+    if (!slots[0].buffer && width > 0 && height > 0) { w = width; h = height; }
 }
 static void quit(EVENT(xdg_toplevel)) { exit(0); }
 static void ping(EVENT(xdg_wm_base), uint32_t serial) { xdg_wm_base_pong(object, serial); }
@@ -120,7 +128,9 @@ static void button(EVENT(wl_pointer), uint32_t s, uint32_t t, uint32_t code, uin
     trace("button %u %u\n", code, state);
     redraw();
 }
-static const struct wl_pointer_listener mouse = {.enter=enter, .motion=point, .button=button};
+static void leave(EVENT(wl_pointer), uint32_t s, struct wl_surface *r) {}
+static void axis(EVENT(wl_pointer), uint32_t t, uint32_t a, wl_fixed_t value) {}
+static const struct wl_pointer_listener mouse = {.enter=enter, .leave=leave, .axis=axis, .motion=point, .button=button};
 static void map(EVENT(wl_keyboard), uint32_t format, int32_t fd, uint32_t size) { close(fd); }
 static void focus(EVENT(wl_keyboard), uint32_t s, struct wl_surface *r, struct wl_array *keys) {}
 static void key(EVENT(wl_keyboard), uint32_t s, uint32_t t, uint32_t code, uint32_t state) {
@@ -138,7 +148,9 @@ static void key(EVENT(wl_keyboard), uint32_t s, uint32_t t, uint32_t code, uint3
     trace("key %d %d\n", x, y);
     redraw();
 }
-static const struct wl_keyboard_listener keys = {.keymap=map, .enter=focus, .key=key};
+static void keyleave(EVENT(wl_keyboard), uint32_t s, struct wl_surface *r) {}
+static void mods(EVENT(wl_keyboard), uint32_t s, uint32_t a, uint32_t b, uint32_t c, uint32_t d) {}
+static const struct wl_keyboard_listener keys = {.keymap=map, .enter=focus, .key=key, .leave=keyleave, .modifiers=mods};
 static void capabilities(EVENT(wl_seat), uint32_t caps) {
     if (caps & WL_SEAT_CAPABILITY_TOUCH) wl_touch_add_listener(wl_seat_get_touch(object), &fingers, NULL);
     if (caps & WL_SEAT_CAPABILITY_POINTER) wl_pointer_add_listener(wl_seat_get_pointer(object), &mouse, NULL);
@@ -167,6 +179,10 @@ int main(void) {
     struct xdg_toplevel *window = xdg_surface_get_toplevel(role);
     xdg_toplevel_add_listener(window, &windows, NULL);
     xdg_toplevel_set_title(window, "Celestia-Estoile");
+    if (getenv("ESTOILE_NESTED")) {
+        w = 1280; h = 800;
+        xdg_toplevel_set_fullscreen(window,NULL);
+    }
     wl_surface_commit(surface);
     while (wl_display_dispatch(d) >= 0) {}
     return 1;

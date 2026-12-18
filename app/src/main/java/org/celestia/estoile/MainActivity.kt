@@ -86,6 +86,13 @@ class MainActivity : Activity() {
                     .putExtra("zink", true).addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
             }
         })
+        panel.addView(Button(this).apply {
+            text = "KWin 6 · 嵌套桌面测试"
+            setOnClickListener {
+                startActivity(android.content.Intent(this@MainActivity, WaylandActivity::class.java)
+                    .putExtra("kwin", true).addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            }
+        })
         val log = label("",14f)
         val preview = ImageView(this).apply {
             visibility = View.GONE

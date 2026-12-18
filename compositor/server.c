@@ -11,7 +11,7 @@ static struct wl_display *display;
 static struct wl_client *owner;
 static Resource *surface, *xdg, *top, *pointer, *touch, *keyboard, *buffer, *callback;
 static struct wl_listener gone, in_use;
-static Resource *sampling;
+static Resource *sampling, *cursor;
 static int width, height, keyfd, configured, dirty, focused;
 static uint32_t serial;
 static int committed, last_kind;
@@ -27,13 +27,13 @@ static void drop(Resource *r) {
     if (slot) *slot = NULL;
 }
 
-static Resource *create(struct wl_client *client, uint32_t id, const struct wl_interface *type,
-                        const void *impl, Resource **slot) {
+static Resource *make_version(struct wl_client *client, uint32_t id, const struct wl_interface *type,
+                        const void *impl, Resource **slot, int version) {
     if (client != owner || (slot && *slot)) {
         wl_client_post_implementation_error(client, "single window only");
         return NULL;
     }
-    Resource *r = wl_resource_create(client, type, 1, id);
+    Resource *r = wl_resource_create(client, type, version, id);
     if (!r) {
         wl_client_post_no_memory(client);
         return NULL;
@@ -43,6 +43,10 @@ static Resource *create(struct wl_client *client, uint32_t id, const struct wl_i
     return r;
 }
 
+static Resource *create(struct wl_client *client, uint32_t id, const struct wl_interface *type,
+                        const void *impl, Resource **slot) {
+    return make_version(client,id,type,impl,slot,1);
+}
 static void destroy(ARGS) { wl_resource_destroy(resource); }
 static void forget(struct wl_listener *listener, void *data) {
     if (buffer) wl_list_remove(&gone.link);
@@ -61,17 +65,28 @@ JNI(release)(JNIEnv *e, jobject self) {
     return 0;
 }
 static void attach(ARGS, Resource *next, int32_t x, int32_t y) {
+    if (resource == cursor) {
+        // Android owns the visible pointer. Never retain a nested cursor image.
+        if (next) wl_buffer_send_release(next);
+        return;
+    }
     forget(NULL, NULL);
     buffer = next;
     if (buffer) wl_resource_add_destroy_listener(buffer, &gone);
 }
 static void damage(ARGS, int32_t x, int32_t y, int32_t w, int32_t h) {}
 static void frame(ARGS, uint32_t id) {
+    if (resource == cursor) {
+        Resource *r = create(client,id,&wl_callback_interface,NULL,NULL);
+        if (r) { wl_callback_send_done(r,0); wl_resource_destroy(r); }
+        return;
+    }
     create(client, id, &wl_callback_interface, NULL, &callback);
 }
 static uint32_t next_serial(void) { return wl_display_next_serial(display); }
 
 static void commit(ARGS) {
+    if (resource == cursor) return;
     struct wl_array empty = {0};
     if (!serial && top && xdg) {
         serial = next_serial();
@@ -82,7 +97,8 @@ static void commit(ARGS) {
         struct wl_shm_buffer *b = wl_shm_buffer_get(buffer);
         if (!configured || (b && (wl_shm_buffer_get_width(b) != width ||
             wl_shm_buffer_get_height(b) != height || wl_shm_buffer_get_stride(b) != width*4 ||
-            wl_shm_buffer_get_format(b) != WL_SHM_FORMAT_XRGB8888))) {
+            (wl_shm_buffer_get_format(b) != WL_SHM_FORMAT_XRGB8888 &&
+             wl_shm_buffer_get_format(b) != WL_SHM_FORMAT_ARGB8888)))) {
             wl_client_post_implementation_error(client, "expected configured XRGB8888 frame");
             return;
         }
@@ -134,13 +150,29 @@ static void commit(ARGS) {
     }
     if (callback) committed = 1;
 }
+static void region(ARGS, Resource *r) {}
+static void scale(ARGS, int32_t value) {
+    if (resource != cursor && value != 1)
+        wl_resource_post_error(resource, WL_SURFACE_ERROR_INVALID_SCALE, "scale 1 only");
+}
+static void transform(ARGS, int32_t value) {
+    if (value != WL_OUTPUT_TRANSFORM_NORMAL)
+        wl_resource_post_error(resource, WL_SURFACE_ERROR_INVALID_TRANSFORM, "fixed landscape");
+}
+static const struct wl_region_interface region_ops = { .destroy=destroy, .add=damage, .subtract=damage };
+static void make_region(ARGS, uint32_t id) {
+    create(client,id,&wl_region_interface,&region_ops,NULL);
+}
 static const struct wl_surface_interface surface_ops = {
-    .destroy=destroy, .attach=attach, .damage=damage, .frame=frame, .commit=commit
+    .destroy=destroy, .attach=attach, .damage=damage, .frame=frame, .commit=commit,
+    .set_opaque_region=region, .set_input_region=region, .damage_buffer=damage,
+    .set_buffer_scale=scale, .set_buffer_transform=transform
 };
 static void make_surface(ARGS, uint32_t id) {
-    create(client, id, &wl_surface_interface, &surface_ops, &surface);
+    make_version(client,id,&wl_surface_interface,&surface_ops,surface ? &cursor : &surface,
+                 wl_resource_get_version(resource));
 }
-static const struct wl_compositor_interface compositor_ops = {.create_surface=make_surface};
+static const struct wl_compositor_interface compositor_ops = {.create_surface=make_surface,.create_region=make_region};
 
 static void title(ARGS, const char *s) {}
 static const struct xdg_toplevel_interface top_ops = {
@@ -151,15 +183,17 @@ static void toplevel(ARGS, uint32_t id) {
 }
 static void ack(ARGS, uint32_t value) { configured = serial && serial == value; }
 static const struct xdg_surface_interface xdg_ops = {
-    .destroy=destroy, .get_toplevel=toplevel, .ack_configure=ack
+    .destroy=destroy, .get_toplevel=toplevel, .ack_configure=ack, .set_window_geometry=damage
 };
 static void role(ARGS, uint32_t id, Resource *r) {
     if (r != surface) wl_client_post_implementation_error(client, "unknown surface");
     else create(client, id, &xdg_surface_interface, &xdg_ops, &xdg);
 }
 static const struct xdg_wm_base_interface wm_ops = {.destroy=destroy, .get_xdg_surface=role};
+static void set_cursor(ARGS, uint32_t s, Resource *r, int32_t x, int32_t y) {}
+static const struct wl_pointer_interface pointer_ops = {.set_cursor=set_cursor};
 static void get_pointer(ARGS, uint32_t id) {
-    create(client, id, &wl_pointer_interface, NULL, &pointer);
+    create(client, id, &wl_pointer_interface, &pointer_ops, &pointer);
 }
 static void get_touch(ARGS, uint32_t id) {
     create(client, id, &wl_touch_interface, NULL, &touch);
@@ -177,11 +211,11 @@ static void bind_global(struct wl_client *client, void *data, uint32_t version, 
         Resource *seat = create(client, id, data, &seat_ops, NULL);
         if (seat) wl_seat_send_capabilities(seat, WL_SEAT_CAPABILITY_POINTER |
             WL_SEAT_CAPABILITY_KEYBOARD | WL_SEAT_CAPABILITY_TOUCH);
-    } else create(client, id, data, data == &wl_compositor_interface ?
-                  (const void *)&compositor_ops : (const void *)&wm_ops, NULL);
+    } else make_version(client, id, data, data == &wl_compositor_interface ?
+                  (const void *)&compositor_ops : (const void *)&wm_ops, NULL, version);
 }
 static int publish(const struct wl_interface *type) {
-    return wl_global_create(display, type, 1, (void *)type, bind_global) != NULL;
+    return wl_global_create(display, type, type == &wl_compositor_interface ? 4 : 1, (void *)type, bind_global) != NULL;
 }
 JNI(close)(JNIEnv *e, jobject self) {
     if (display) {

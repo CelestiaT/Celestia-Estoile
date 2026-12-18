@@ -256,12 +256,16 @@ static int peer_runs_as_app(pid_t pid) {
     snprintf(path, sizeof(path), "/proc/%d/environ", (int)pid);
     int fd = (int)call_orig_syscall(__NR_openat, AT_FDCWD, (unsigned long)path, O_RDONLY | O_CLOEXEC, 0, 0, 0);
     if (fd < 0) return 0;
-    // Servers that pass credentials get them with every message, so only the first entry is read
+    // ProcessBuilder may reorder variables for direct Android launches.
     static const char k_var[] = "DDNATV_USER=app";
-    char buf[sizeof(k_var)];
+    char buf[4096];
     long n = call_orig_syscall(__NR_read, fd, (unsigned long)buf, sizeof(buf), 0, 0, 0);
     call_orig_syscall(__NR_close, fd, 0, 0, 0, 0, 0);
-    return n == (long)sizeof(buf) && memcmp(buf, k_var, sizeof(buf)) == 0;
+    for (long i = 0; i + (long)sizeof(k_var) <= n; ) {
+        if (!memcmp(buf + i, k_var, sizeof(k_var))) return 1;
+        i += strnlen(buf + i, n - i) + 1;
+    }
+    return 0;
 }
 
 // The app's ids are root's for a peer that runs as root, and its own for one that runs as the

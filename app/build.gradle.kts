@@ -9,8 +9,8 @@ android {
         applicationId = "org.celestia.estoile"
         minSdk = 28
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.8.0-dev"
+        versionCode = 9
+        versionName = "0.9.0-dev"
         ndk { abiFilters += "arm64-v8a" }
     }
     packaging.jniLibs {
@@ -20,6 +20,7 @@ android {
     sourceSets["main"].apply {
         assets.directories.add("build/runtime/assets")
         assets.directories.add("build/base")
+        assets.directories.add("build/desktop")
         assets.directories.add("build/graphics")
         assets.directories.add("build/wayland/assets")
         jniLibs.directories.add("build/wayland/jniLibs")
@@ -63,3 +64,14 @@ val prepareGpu by tasks.registering(Exec::class) {
     commandLine("bash", "tools/gpu.sh")
 }
 tasks.named("preBuild") { dependsOn(prepareGpu) }
+
+val prepareKWin by tasks.registering(Exec::class) {
+    dependsOn(prepareGpu, prepareBase)
+    workingDir(rootDir)
+    inputs.files(rootProject.fileTree("desktop"), rootProject.file("tools/kwin.py"),
+        rootProject.file("tools/prepare-kwin.sh"), layout.buildDirectory.dir("base"),
+        layout.buildDirectory.dir("graphics"))
+    outputs.dir(layout.buildDirectory.dir("desktop"))
+    commandLine("bash", "-c", "tools/prepare-kwin.sh && python3 tools/kwin.py")
+}
+tasks.named("preBuild") { dependsOn(prepareKWin) }

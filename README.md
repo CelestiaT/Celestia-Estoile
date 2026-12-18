@@ -1,6 +1,6 @@
 # Celestia-Estoile
 
-面向 Snapdragon 888 / Adreno 660 的横屏 Debian 13 桌面移植。当前版本 0.8.0-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制、DMA-BUF 跨进程传递、Turnip 直接渲染到 Android HardwareBuffer、Wayland 单窗口输入、linux-dmabuf 连续呈现和 Zink 桌面 OpenGL 窗口。KWin 与 Plasma 尚未集成。详见 [移植计划](Celestia-Estoile-Plan.md)。
+面向 Snapdragon 888 / Adreno 660 的横屏 Debian 13 桌面移植。当前版本 0.9.0-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制、DMA-BUF 跨进程传递、Turnip 直接渲染到 Android HardwareBuffer、Wayland 单窗口输入、linux-dmabuf 连续呈现、Zink 桌面 OpenGL 窗口和嵌套 KWin 6。Plasma Shell 尚未集成。详见 [移植计划](Celestia-Estoile-Plan.md)。
 
 ## 使用终端
 
@@ -72,6 +72,18 @@ python3 tests/device.py "$ANDROID_SERIAL" --zink --runs 2
 python3 tests/present.py "$ANDROID_SERIAL" --zink
 ```
 
+## 嵌套 KWin 6
+
+点击「KWin 6 · 嵌套桌面测试」，首次准备约需数秒。屏幕显示可拖动的准星。该窗口运行在 Debian KWin 的 wayland-1，KWin 将 1280 × 800 横屏输出交给 Android 端的 wayland-0。按 Home 切到后台后重新打开应用可恢复原会话，点返回退出测试。测试使用独立的 cache/kwroot，清除缓存会丢弃该测试环境。终端的 files/trixie 和用户文件保持独立。
+
+构建时 tools/prepare-kwin.sh 按 desktop/kwin.lock 下载和校验 Debian 包。tools/kwin.py 从三个入口递归解析 ELF 依赖，复用基础系统与图形库，附带键盘布局、字体、配置和版权文件。测试包不运行安装脚本，不写入持久系统的 dpkg 数据库。
+
+在已解锁的 DBY2-W00 上运行以下命令。脚本会停止并重新启动本应用，核对 D-Bus 返回的 KWin 版本和合成类型、输入日志、截图、后台恢复、退出清理及重开。日志在应用私有 cache/kwin，support.log 来自 org.kde.KWin.supportInformation。
+
+```sh
+python3 tests/wayland.py <设备序列号> --kwin --bench
+```
+
 ## 在 x86-64 Linux 上构建
 
 已使用 Fedora 44、JDK 25、Gradle 9.1.0、AGP 9.0.1、Android SDK 36 和 Build Tools 36.0.0。需要 Python 3、glslc、skopeo、curl、gpgv、GNU tar、xz、binutils、Debian archive keyring 以及交叉编译器的宿主动态库依赖。设置 ANDROID_HOME。若密钥环不在 /usr/share/keyrings 下，设置 DEBIAN_KEYRING 指向可信 Debian archive keyring。
@@ -81,6 +93,7 @@ python3 tools/fetch.py
 tools/prepare-base.sh
 tools/prepare-gpu.sh
 tools/prepare-zink.sh
+tools/prepare-kwin.sh
 ./gradlew :app:assembleDebug
 ```
 
@@ -106,6 +119,12 @@ QEMU_AARCH64="$PWD/build/usr/bin/qemu-aarch64" tools/verify.sh
 - Gradle Wrapper 沿用 Celestia-Slate 的 9.1.0 配置。Debian 二进制来自官方 trixie 主仓库。调试包用于本地验证，公开分发前还需整理对应源码与各包授权。
 
 ## DBY2-W00 真机验证记录
+
+### 0.9.0-dev
+
+2026-12-18，调试 APK SHA256 为 `3c7ede01dc098a7db995cfe4aecebc5226fed28a7a16c569278956d8ff4253cc`。干净构建、签名、宿主运行时、Debian、Turnip 和 Zink 回归通过。直接 Wayland 准星三轮拖动为 119.0、120.1、120.1 FPS。共享显存动画两轮为 120.1 FPS，Zink EGL 窗口两轮为 42.4 和 41.8 FPS。
+
+KWin 6.3.6 / Qt 6.8.2 通过 D-Bus 报告 QPainter 和 60 Hz。内层准星三轮 900 毫秒拖动为 59.5、58.4、60.0 FPS，中位帧间隔均为 16.66 毫秒，P95 为 25.04～25.08 毫秒。触摸、拖动、方向键、鼠标、后台恢复、退出与重开均通过。内层窗口走 wl_shm，完整 Plasma 及 KWin GPU 合成仍待验证。ADB 模拟键鼠不能覆盖实体设备，数位笔压力和倾角留在 M2d。
 
 ### 0.8.0-dev
 

@@ -10,7 +10,7 @@ object DebianRuntime {
     data class Shell(val argv: Array<String>, val cwd: String, val env: Array<String>)
 
     private fun install(context: Context, root: File) {
-        val stage = File(context.filesDir, "trixie.installing")
+        val stage = File(root.parentFile, root.name + ".installing")
         // A previous interruption may have left links. Never recurse through them.
         if (stage.exists()) discard(stage)
         check(stage.mkdir())
@@ -50,10 +50,11 @@ object DebianRuntime {
     }
 
     @Synchronized
-    fun prepare(context: Context, admin: Boolean): Shell {
-        val root = File(context.filesDir, "trixie")
+    @JvmOverloads
+    fun prepare(context: Context, admin: Boolean, desktop: Boolean = false): Shell {
+        val root = if (desktop) File(context.cacheDir, "kwroot") else File(context.filesDir, "trixie")
         if (!root.exists()) install(context, root)
-        val home = File(context.filesDir, "home/celestia").apply { mkdirs() }
+        val home = File(if (desktop) root else context.filesDir, "home/celestia").apply { mkdirs() }
         val shm = File(root, "dev/shm").apply { mkdirs() }
         File(root, "home/celestia").mkdirs()
         val hook = File(root, "usr/lib/libddnatv-hook.so")
@@ -65,7 +66,7 @@ object DebianRuntime {
             check(file.canonicalFile.startsWith(root.canonicalFile))
             ElfSeccompPatch.patchFile(file)
         }
-        GuestNameService.ensureStarted(root)
+        if (!desktop) GuestNameService.ensureStarted(root)
         val exec = File(context.applicationInfo.nativeLibraryDir, "libddexec.so")
         val bash = File(root,"usr/bin/bash")
         val user = if (admin) "root" else "celestia"

@@ -130,3 +130,13 @@ M2c-4 先验证 Debian Zink 在 Turnip 上创建真实 OpenGL 上下文并核实
 首次测试中 eglSwapBuffers 持续成功，默认帧缓冲已有图案，但 wl_shm 接收端全黑。检查 Mesa 25.0.7 的 egl/main/eglapi.c、egl/drivers/dri2/platform_wayland.c 与 gallium/drivers/zink/zink_screen.c 后，将无 DRM 初始化适配限定在窗口进程内的 libEGL_mesa。配合 LIBGL_KOPPER_DRI2，Mesa 窗口现在借助 Vulkan WSI 提交线性 DMA-BUF。外层不透明单窗口允许 ABGR、XBGR、ARGB、XRGB 四种 8888 排列，检查对齐、行距和内存范围。专用 HardwareBuffer 池仍限于 ABGR8888。窗口探针使用 CPU 复制显示，尚未将通用 Mesa 客户端接到专用缓冲池。
 
 M2c-5 先准备隔离的 Debian KWin Wayland 运行依赖和会话 D-Bus。用嵌套模式启动单输出，记录协议绑定与渲染器，按实测补齐 wl_output、输入、缓冲区格式和版本差距。首个验收目标是内层客户端通过 KWin 显示且收到输入，确认外层 Surface 重建时的行为。当前没有验证 KWin、Plasma、XWayland 或完整桌面性能。
+
+## 12. M2c-5 嵌套 KWin 与 M2d 入口
+
+2026-12-18，DBY2-W00 已运行 Debian 13 ARM64 的 KWin 6.3.6，单输出为 1280 × 800。参考 DroidDeck 的 droiddeck-desktop 与 kwin_wayland_wrapper，沿用外层 wayland-0、内层 wayland-1 和 QPainter 基线。Android 工作线程直接管理私有 D-Bus、KWin 和内层客户端，沿用 libddexec 与 NativeGuest，未引入 root、PRoot、XWayland 或游戏组件。运行文件与 M1 持久系统分开，详见 [0.9.0-dev 记录](README.md#090-dev)。
+
+- D-Bus 使用 EXTERNAL。Android ProcessBuilder 直接启动的进程可能重排环境变量，NativeGuest 现在在对端环境的前 4096 字节内按完整变量检查 DDNATV_USER=app。保留内核提供的应用 UID，解决同一用户的认证失败。
+- 外层支持 wl_compositor v4、一个输出表面和一个光标表面。外层指针显示由 Android 负责。内层全屏客户端改用双缓冲，解决 KWin 持有当前缓冲区时只能看到首帧的问题。截图和事件日志分别验证显示与输入。
+- 当前 KWin 嵌套后端需要 linux-dmabuf v4 的反馈和可用的图形设备，外层仅实现 v3。M2c-4 已验证的 Zink 路径仍独立保留。后续需评估 KGSL 下的导入、同步和呈现反馈，不能仅提高协议版本号。M3 仍需处理窗口装饰、光标主题、Compose 数据、应用菜单、会话服务和持久安装。
+
+M2d 将参考 Celestia-Slate 的设备适配，先记录 Android 历史样本、压力、倾角、方向与时间戳，再对照内层 tablet-v2 客户端。Debian KWin 6.3.6 的 src/backends/wayland/wayland_backend.cpp 中 WaylandInputDevice::isTabletTool() 固定返回 false，需要验证嵌套后端的转发能力并评估补丁。当前手写笔走指针兼容路径。保留手指和鼠标基线，实物键鼠待测。

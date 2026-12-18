@@ -42,7 +42,15 @@ with zipfile.ZipFile(sys.argv[1]) as apk:
             elf = f.read(20)
         assert elf[:6] == b'\x7fELF\x02\x01' and int.from_bytes(elf[18:20], 'little') == 183, name
     assert 'licenses/mesa-libgallium/copyright' in gl.namelist()
-    for path in gl.namelist() + apk.namelist() + root.namelist() + base.namelist() + gpu.namelist():
+    desktop = zipfile.ZipFile(io.BytesIO(apk.read('assets/kwin.zip')))
+    assert {'etc/estoile-session.conf', 'etc/fonts/fonts.conf', 'usr/share/X11/xkb/rules/evdev'} <= set(desktop.namelist())
+    for path in ('usr/bin/dbus-daemon', 'usr/bin/dbus-send', 'usr/bin/kwin_wayland',
+                 'usr/lib/aarch64-linux-gnu/libkwin.so.6'):
+        with desktop.open(path) as f:
+            elf = f.read(20)
+        assert elf[:6] == b"\x7fELF\x02\x01" and int.from_bytes(elf[18:20], "little") == 183, path
+    print('KWin and session D-Bus assets passed')
+    for path in desktop.namelist() + gl.namelist() + apk.namelist() + root.namelist() + base.namelist() + gpu.namelist():
         assert not any(s in path.lower() for s in ('proot', 'steam', 'proton', 'wine', 'qemu')), path
 PY
 bash tests/smoke.sh

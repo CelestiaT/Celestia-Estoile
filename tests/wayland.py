@@ -8,6 +8,8 @@ import xml.etree.ElementTree as ET
 from PIL import Image
 
 app = 'org.celestia.estoile'
+nested = '--kwin' in sys.argv
+client = 'cache/kwin/estoile-target.log' if nested else 'cache/wayland/client.log'
 adb = ['adb', '-s', sys.argv[1]]
 launch = ['am', 'start', '-W', '-a', 'android.intent.action.MAIN',
           '-c', 'android.intent.category.LAUNCHER', '-f', '0x10200000', '-n', app + '/.MainActivity']
@@ -28,8 +30,8 @@ def press(*args):
 
 
 def expect(line):
-    for _ in range(25):
-        data = shell('run-as', app, 'cat', 'cache/wayland/client.log')
+    for _ in range(180 if nested and line.startswith('configured') else 25):
+        data = shell('run-as', app, 'cat', client, '2>/dev/null || true')
         if line in data.splitlines():
             return
         time.sleep(.08)
@@ -54,13 +56,21 @@ def open_probe():
     focused('Main')
     xml = subprocess.check_output(adb + ['exec-out', 'uiautomator', 'dump', '/dev/tty'], text=True, timeout=20).split('</hierarchy>')[0]
     nodes = ET.fromstring(xml + '</hierarchy>').iter('node')
-    button = next(n for n in nodes if n.get('package') == app and 'wayland' in n.get('text').lower())
+    button = next(n for n in nodes if n.get('package') == app and ('kwin' if nested else 'wayland') in n.get('text').lower())
     l, t, r, b = map(int, re.findall(r'\d+', button.get('bounds')))
     focused('Main')
     shell('input', 'tap', (l+r)//2, (t+b)//2)
     time.sleep(1)
     focused()
-    expect('configured 1200x750')
+    expect('configured 1280x800' if nested else 'configured 1200x750')
+    if nested:
+        for _ in range(50):
+            info = shell('run-as', app, 'cat cache/kwin/support.log 2>/dev/null || true')
+            if 'Compositing Type: QPainter' in info:
+                break
+            time.sleep(.1)
+        assert 'KWin version: 6.' in info and 'Compositing Type: QPainter' in info, info[:300]
+        assert 'org.freedesktop.DBus' in shell('run-as', app, 'cat cache/kwin/dbus-send.log')
 
 
 shell('am', 'force-stop', app)
@@ -68,15 +78,15 @@ shell(*launch)
 open_probe()
 pattern(1400, 1010)
 press('tap', 736, 512)
-expect('touch 300 150')
+expect('touch 320 160' if nested else 'touch 300 150')
 press('keyevent', 'KEYCODE_DPAD_RIGHT')
-expect('key 325 150')
+expect('key 345 160' if nested else 'key 325 150')
 press('mouse', 'tap', 2064, 1508)
-expect('pointer 900 600')
+expect('pointer 960 640' if nested else 'pointer 900 600')
 expect('button 272 1')
 expect('button 272 0')
 press('swipe', 736, 512, 1400, 1342, 350)
-expect('drag 600 525')
+expect('drag 640 560' if nested else 'drag 600 525')
 before = pattern(1400, 1342)
 press('keyevent', 'HOME')
 time.sleep(1)
@@ -84,22 +94,24 @@ shell(*launch)
 time.sleep(.8)
 assert before == pattern(1400, 1342), 'restored viewport changed'
 press('tap', 2064, 512)
-expect('touch 900 150')
+expect('touch 960 160' if nested else 'touch 900 150')
 press('keyevent', 'KEYCODE_DPAD_LEFT')
-expect('key 875 150')
+expect('key 935 160' if nested else 'key 875 150')
 press('mouse', 'tap', 736, 1508)
-expect('pointer 300 600')
+expect('pointer 320 640' if nested else 'pointer 300 600')
 pattern(736, 1508)
 press('keyevent', 'SPACE')
-expect('key 600 375')
+expect('key 640 400' if nested else 'key 600 375')
 pattern(1400, 1010)
 press('keyevent', 'BACK')
-time.sleep(.7)
+time.sleep(1.5 if nested else .7)
 focused('Main')
-assert shell('run-as', app, 'sh', '-c', '"test ! -e files/trixie/run/estoile/wayland-0 && echo clean"').strip() == 'clean'
+runtime = 'cache/kwroot' if nested else 'files/trixie'
+for sock in (['wayland-0', 'wayland-1', 'bus'] if nested else ['wayland-0']):
+    assert shell('run-as', app, 'test', '!', '-e', f'{runtime}/run/estoile/{sock}', '&& echo clean').strip() == 'clean'
 open_probe()
 pattern(1400, 1010)
-print('Wayland frame, touch, drag, keyboard, mouse, surface restore, teardown and reopen passed')
+print('Nested KWin' if nested else 'Wayland', 'frame, touch, drag, keyboard, mouse, surface restore, teardown and reopen passed')
 
 if '--bench' in sys.argv:
     # Keep the swipe shorter than the 128-sample SurfaceFlinger history at 120 Hz.

@@ -34,11 +34,12 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         private const val TAG = "EstoileWayland"
         private val worker = Executors.newSingleThreadExecutor()
     }
+    private val kwin by lazy { intent.getBooleanExtra("kwin", false) }
     private val zink by lazy { intent.getBooleanExtra("zink", false) }
     private val pool by lazy { intent.getBooleanExtra("pool", false) }
     private val dma by lazy { zink || pool || intent.getBooleanExtra("dma", false) }
-    private val W get() = if (dma) 1280 else 1200
-    private val H get() = if (dma) 800 else 750
+    private val W get() = if (dma || kwin) 1280 else 1200
+    private val H get() = if (dma || kwin) 800 else 750
     private val queue = ConcurrentLinkedQueue<() -> Unit>()
     private val lock = Any()
     private var output: SurfaceHolder? = null
@@ -85,7 +86,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
-        if (pool != intent.getBooleanExtra("pool", false) || zink != intent.getBooleanExtra("zink", false) ||
+        if (kwin != intent.getBooleanExtra("kwin", false) || pool != intent.getBooleanExtra("pool", false) || zink != intent.getBooleanExtra("zink", false) ||
             (!zink && !pool && dma != intent.getBooleanExtra("dma", false))) {
             setIntent(intent)
             recreate()
@@ -184,6 +185,15 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun session() {
+        if (kwin) {
+            runOnUiThread { status.text = "正在准备独立的 Debian 13 / KWin 6 会话…" }
+            KWinSession(applicationContext).use { desktop ->
+                desktop.run { process, log ->
+                    render(process, log, desktop)
+                }
+            }
+            return
+        }
         val shell = DebianRuntime.prepare(applicationContext, false)
         val root = File(filesDir, "trixie")
         val runtime = File(root, "run/estoile").apply { mkdirs() }
@@ -291,7 +301,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
-    private fun render(client: Process, log: File) {
+    private fun render(client: Process, log: File, desktop: KWinSession? = null) {
         var activeUntil = 0L
         val bitmap = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) }
         check(bitmap.rowBytes == W * 4)
@@ -308,6 +318,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                 continue
             }
             check(client.isAlive) { "exit ${client.exitValue()} · ${log.readText().takeLast(150)}" }
+            desktop?.tick()
             while (true) (queue.poll() ?: break).invoke()
             val now = SystemClock.uptimeMillis()
             val start = System.nanoTime()
@@ -322,9 +333,11 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                 activeUntil = now + 200
                 if (!ready) {
                     ready = true
+                    desktop?.requestSupportInfo()
                     Log.i(TAG, "first frame dma=$dma")
                     runOnUiThread {
-                        status.text = if (zink) "Zink   /   OpenGL   ·   EGL Wayland   ·   1280 × 800   ·   DMA-BUF 复制"
+                        status.text = if (kwin) "KWin 6   ·   wayland-0 → wayland-1   ·   1280 × 800   ·   QPainter"
+                            else if (zink) "Zink   /   OpenGL   ·   EGL Wayland   ·   1280 × 800   ·   DMA-BUF 复制"
                             else if (dma) "Turnip   /   linux-dmabuf v3   ·   1280 × 800   ·   三缓冲   ·   CPU 复制"
                             else "Debian 13   /   wayland-0   ·   1200 × 750   ·   触摸拖动或移动鼠标   ·   方向键微调   ·   空格居中"
                     }
