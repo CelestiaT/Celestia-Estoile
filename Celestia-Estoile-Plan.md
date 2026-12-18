@@ -222,3 +222,13 @@ Ghostty 1.4.0 使用独立的社区发行包，锁定下载摘要与 ELF 摘要�
 DBY2-W00 的用户验证表明，1920 × 1200 基本可接受，日常操作还算流畅，M-Pencil 基本准确。应用深入验证因 Scale 故障中断。KDE 保存 WL-0 的 1.1 缩放后，KWin 在同一物理尺寸的输出上提交整数缓冲缩放 2。外层原先以 scale 1 only 拒绝，Wayland 断开后 KWin 以 134 退出。PipeWire 缺失 client.conf 的警告在正常启动时也存在。
 
 0.13.1-dev 保持物理尺寸检查，接受正整数缓冲缩放，缩放帧走完整像素转换。单输出输入按 kwinoutputconfig.json 中 WL-0 的实际缩放映射。调试仪器和 Activity 在同一进程共享原生 display，必须互斥。手指经 wl_touch 进入 KWin，M-Pencil 由预加载模块注册为 KWin InputDevice，压力和倾角独立转发。两者均未经过 libinput 后端的 D-Bus InputDeviceManager。KDE 设置页的设备列表为空与输入事件能否到达应用需分别判断。
+
+## 20. 分数缩放和 Plasma 6.8 迁移
+
+0.14.0-dev 在同一台 DBY2-W00 的 125% 输出上复现了连续指针残影。KWin 6.3.6 的软件指针与工作区绘制使用了不同的画布坐标。compositor/pen/qpainter.cpp 在预加载模块中对 libkwin 的输出画布统一逻辑尺寸，缩放时启用平滑采样。测试使用固定轨迹检查旧位置和最终位置，滚动测试只确认列表内容变化。手指和笔的拖动手感、文本抖动仍需人眼评估。Android 侧增加可折叠键盘，便于无键鼠测试。
+
+建议保留可回退的 Debian 13 镜像，按以下顺序移植。
+
+1. 在单独入口验证 KWin 的 OpenGL 合成，走 Adreno 660 Turnip、Zink、嵌套 Wayland，复测 DMA-BUF、光标、缩放和后台恢复。DroidDeck 的 tools/desktop-kde 使用 Arch Linux ARM，固定 KWin 6.8.2，参考其嵌套输出缩放、渲染节点、滚动事件补丁。
+2. 准备独立的 ARM64 桌面依赖集并核对 ABI。当前 Debian 13 镜像是 Qt 6.8.2、KF 6.13 和 Plasma 6.3.6。[KWin 6.8 移除了 QPainter](https://kde.org/announcements/changelogs/plasma/6/6.7.5-6.8.0/)，切换后移除对应兼容代码并重新适配 M-Pencil。[Plasma Keyboard 6.8 的构建要求](https://raw.githubusercontent.com/KDE/plasma-keyboard/v6.8.0/CMakeLists.txt)为 Qt 6.11、KF 6.30 起。
+3. 接入原生 Plasma Keyboard，测试触摸焦点、手写笔点按、自动弹出和收起、窗口避让，以及 KWrite、Ghostty、Firefox 中的输入。多指手势还需要扩展当前单触点转发。

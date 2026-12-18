@@ -48,7 +48,14 @@ assert difference(returned, desktop, (0, 0, 1920, 1120)) < 4, 'Desktop did not r
 if scale_test:
     scaled, opened = capture('scaled'), capture('scaled-menu')
     assert 'restored=' in result
+    cursor = capture('cursor')
+    # Exclude the pointer's initial position in the center and its final position.
+    trail = ImageChops.difference(scaled, cursor).convert('L').crop((240, 200, 880, 760))
+    assert sum(trail.histogram()[25:]) < 50, 'Stale cursor pixels on scaled wallpaper'
+    assert ImageChops.difference(scaled, cursor).convert('L').crop((1660, 900, 1750, 1000)).getbbox(), 'Missing pointer'
     assert difference(scaled, opened, (14, 640, 640, 1100)) > 30, 'Menu did not open after scaling'
+    top, end = capture("list-top"), capture("list-end")
+    assert difference(top, end, (390, 250, 694, 920)) > 5, "Settings list did not scroll"
     print('Live scaling and restoration passed')
 if extended:
     for service in ('org.kde.kwrite', 'org.kde.dolphin', 'org.kde.systemsettings'):

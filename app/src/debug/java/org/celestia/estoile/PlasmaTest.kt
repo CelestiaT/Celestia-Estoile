@@ -79,9 +79,34 @@ class PlasmaTest : Instrumentation() {
                     try {
                         apply(if (original == 1.25f) 1.1f else 1.25f)
                         capture("scaled")
+                        // Cross a clean wallpaper with the software cursor, then park it
+                        // outside the comparison area. Old positions must be repainted.
+                        for (i in 0..30) {
+                            session.input(4, 450 + i * 32, 370 + i * 10, 0, SystemClock.uptimeMillis().toInt())
+                            pump(60)
+                        }
+                        session.input(4, 1700, 940, 0, SystemClock.uptimeMillis().toInt())
+                        pump(600)
+                        capture("cursor")
+
                         tap(40, h - 35)
                         capture("scaled-menu")
                         tap(40, h - 35)
+                        val settings = session.launch("systemsettings")
+                        pump(3800)
+                        check(settings.isAlive)
+                        capture("list-top")
+                        fun touch(kind: Int, y: Int) {
+                            session.input(kind, 610, y, 0, SystemClock.uptimeMillis().toInt())
+                            pump(35)
+                        }
+                        touch(0, 790)
+                        for (i in 1..25) touch(1, 790 - i * 14)
+                        touch(2, 440)
+                        pump(1700)
+                        capture("list-end")
+                        settings.destroy()
+                        pump(900)
                     } finally {
                         apply(original)
                     }

@@ -67,6 +67,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
     private var lastY = 0
     @Volatile private var stopped = false
     private lateinit var status: TextView
+    private var keyboard: DesktopKeyboard? = null
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -75,20 +76,44 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
             setBackgroundColor(0xff101723.toInt())
         }
         status = TextView(this).apply { text = "正在启动 Debian Wayland…" }
+        val view = SurfaceView(this)
+        val keyHeight = (254 * resources.displayMetrics.density).toInt()
+        val toggle = Button(this).apply {
+            text = "键盘"
+            setOnClickListener {
+                val keys = keyboard ?: return@setOnClickListener
+                keys.reset()
+                keys.visibility = if (keys.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                synchronized(lock) {
+                    updateArea(view.width, view.height)
+                }
+                text = if (keys.visibility == View.VISIBLE) "收起键盘" else "键盘"
+            }
+        }
         column.addView(LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(Button(context).apply { text = "返回"; setOnClickListener { finish() } })
-            addView(status)
+            addView(status, LinearLayout.LayoutParams(0, -2, 1f))
+            if (plasma) addView(toggle)
         })
         if (kwin && !quick && !plasma) status.setOnLongClickListener { pen.replay(area); true }
-        val view = SurfaceView(this)
         view.isFocusableInTouchMode = true
         view.holder.addCallback(this)
         if (!dma) {
             view.setOnTouchListener { _, event -> handle(event) }
             view.setOnHoverListener { _, event -> handle(event) }
         }
-        column.addView(view, LinearLayout.LayoutParams(-1, 0, 1f))
+        // Keep the Surface's hardware canvas at one size. Some API 31 devices
+        // stretch a resized canvas a second time, breaking touch alignment.
+        val display = FrameLayout(this)
+        display.addView(view, FrameLayout.LayoutParams(-1, -1))
+        column.addView(display, LinearLayout.LayoutParams(-1, 0, 1f))
+        if (plasma) {
+            keyboard = DesktopKeyboard(this) { code, down ->
+                send(if (down) 7 else 8, 0, 0, code)
+            }.apply { visibility = View.GONE }
+            display.addView(keyboard, FrameLayout.LayoutParams(-1, keyHeight, Gravity.BOTTOM))
+        }
         setContentView(column)
         view.requestFocus()
         worker.execute {
@@ -113,16 +138,21 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
     override fun surfaceCreated(holder: SurfaceHolder) {}
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
         synchronized(lock) {
-            val scale = min(width.toFloat()/W, height.toFloat()/H)
-            val w = (W*scale).toInt()
-            val h = (H*scale).toInt()
-            val x = (width-w)/2
-            val y = (height-h)/2
-            area = Rect(x, y, x+w, y+h)
+            updateArea(width, height)
             output = holder
-            refresh = true
             Log.i(TAG, "surface $area")
         }
+    }
+    private fun updateArea(width: Int, height: Int) {
+        val reserved = keyboard?.takeIf { it.visibility == View.VISIBLE }?.layoutParams?.height ?: 0
+        val available = (height - reserved).coerceAtLeast(1)
+        val scale = min(width.toFloat() / W, available.toFloat() / H)
+        val w = (W * scale).toInt()
+        val h = (H * scale).toInt()
+        val x = (width - w) / 2
+        val y = (available - h) / 2
+        area = Rect(x, y, x + w, y + h)
+        refresh = true
     }
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         synchronized(lock) { output = null }
@@ -141,6 +171,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun onPause() {
+        keyboard?.reset()
         pen.leave()
         if (finger >= 0) send(3, 0, 0)
         if (button != 0) send(6, lastX, lastY, button)

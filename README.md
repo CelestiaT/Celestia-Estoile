@@ -1,6 +1,6 @@
 # Celestia-Estoile
 
-面向 Snapdragon 888 / Adreno 660 的横屏 Debian 13 桌面移植。当前版本 0.13.1-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制、DMA-BUF 跨进程传递、Turnip 直接渲染到 Android HardwareBuffer、Wayland 单窗口输入、linux-dmabuf 连续呈现、Zink 桌面 OpenGL 窗口、嵌套 KWin 6 和 Qt Quick 中文窗口。现已在应用私有目录运行 Plasma 6 Wayland 桌面并从启动器打开「天光」。详见 [移植计划](Celestia-Estoile-Plan.md)。
+面向 Snapdragon 888 / Adreno 660 的横屏 Debian 13 桌面移植。当前版本 0.14.0-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制、DMA-BUF 跨进程传递、Turnip 直接渲染到 Android HardwareBuffer、Wayland 单窗口输入、linux-dmabuf 连续呈现、Zink 桌面 OpenGL 窗口、嵌套 KWin 6 和 Qt Quick 中文窗口。现已在应用私有目录运行 Plasma 6 Wayland 桌面并从启动器打开「天光」。详见 [移植计划](Celestia-Estoile-Plan.md)。
 
 当前进度见 [M3 Plasma 6 桌面实施计划](Celestia-Estoile-Plan.md#15-m3-plasma-6-桌面实施计划)。
 
@@ -128,6 +128,8 @@ QEMU_AARCH64="$PWD/build/usr/bin/qemu-aarch64" tools/desktop-check.sh
 
 横屏点「Plasma 6 · 桌面」，等待底部面板出现。点左下角启动器，在 Favorites 或 All Applications 中选择「天光」，点「切换至白昼」，再点右上角「返回桌面」。当前菜单为英文。用 Android 返回键退出会话，原终端与 M3a 入口仍可独立使用。
 
+没有外接键盘时，点桌面右上角「键盘」展开 Android 端的美式键盘，点击需要输入的窗口。Shift、Ctrl 和 Alt 点亮后仅对下一键生效，可组合使用。支持字母、数字、常用符号、方向键、Tab、Esc 等。点「收起键盘」恢复画面大小。暂未支持中文输入、长按连发和自动弹出。当前系统仍是 Plasma 6.3.6，未安装 Plasma Keyboard。
+
 主界面「桌面分辨率」提供 1280 × 800、1600 × 1000、1920 × 1200（默认）、2240 × 1400、2560 × 1600。用左上角「返回」退出会话后选择，重新进入生效。KDE 的 System Settings 管理桌面偏好，嵌套输出尺寸由 Android 端决定。分辨率越高，软件合成成本越高。
 
 KDE 的 Scale 控制逻辑缩放。Android 主界面控制输出像素数。在已有 110% 配置的设备上，覆盖安装 0.13.1-dev 即可恢复启动，无需清除数据或重装 Debian。触摸和笔坐标按 WL-0 的逻辑缩放换算。系统设置中的触屏和数位板页枚举 libinput 管理的设备，无法配置 Android 转发的触摸或 M-Pencil。
@@ -185,6 +187,10 @@ QEMU_AARCH64="$PWD/build/usr/bin/qemu-aarch64" tools/verify.sh
 - Gradle Wrapper 沿用 Celestia-Slate 的 9.1.0 配置。Debian 二进制来自官方 trixie 主仓库。调试包用于本地验证，公开分发前还需整理对应源码与各包授权。
 
 ## DBY2-W00 真机验证记录
+
+### 0.14.0-dev
+
+调试 APK SHA256 为 `ff40634e2c0990ff44a1a42e8262cecdd28527cfd53e42620007dc04fadf472e`。125% 下验证了指针移动后旧像素清除、系统设置侧栏滚动和缩放恢复，100% 下通过 Android 屏幕按键打开 Ghostty 并键入 pwd。滚动过程的视觉稳定性仍需实测。仅对 Debian 6.3.6 的 KWin QPainter 合成路径使用画布修正，升级 KWin 要重新验证预加载模块。
 
 ### 0.13.1-dev
 
