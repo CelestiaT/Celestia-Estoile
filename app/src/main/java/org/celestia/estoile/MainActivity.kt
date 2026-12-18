@@ -41,6 +41,17 @@ class MainActivity : Activity() {
         val pen = label("M-Pencil   在右侧试写或悬停", 14f)
         val run = Button(this).apply { text = "验证 Debian 13 启动" }
         panel.addView(run)
+        fun terminal(title: String, admin: Boolean) {
+            panel.addView(Button(this).apply {
+                text = title
+                setOnClickListener {
+                    startActivity(android.content.Intent(this@MainActivity, TerminalActivity::class.java)
+                        .putExtra("admin", admin))
+                }
+            })
+        }
+        terminal("打开 Debian 终端", false)
+        terminal("APT 维护终端 · 模拟 root", true)
         val log = label("",14f)
         run.setOnClickListener {
             run.isEnabled = false

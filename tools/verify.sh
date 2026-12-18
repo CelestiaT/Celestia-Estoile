@@ -6,12 +6,26 @@ sdk=${ANDROID_HOME:?Set ANDROID_HOME}/build-tools/36.0.0
 "$sdk/apksigner" verify "$apk"
 "$sdk/aapt2" dump badging "$apk" | grep -E 'package:|launchable-activity:|native-code:'
 python3 - "$apk" <<'PY'
-import io, sys, zipfile
+import io, ssl, sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as apk:
     assert 'lib/arm64-v8a/libddexec.so' in apk.namelist()
     root = zipfile.ZipFile(io.BytesIO(apk.read('assets/trixie.zip')))
     assert {'usr/bin/bash', 'usr/lib/libddnatv-hook.so'} <= set(root.namelist())
-    for path in apk.namelist() + root.namelist():
+    assert 'lib/arm64-v8a/libtermux.so' in apk.namelist()
+    assert apk.read('assets/libddnatv-hook.so') == root.read('usr/lib/libddnatv-hook.so')
+    base = zipfile.ZipFile(io.BytesIO(apk.read('assets/debian.zip')))
+    assert {'x/usr/bin/bash', 'x/usr/bin/dpkg', 'x/usr/bin/apt-get', 'links.tsv'} <= set(base.namelist())
+    assert base.read('f/var/lib/dpkg/status').count(b'Status: install ok installed') >= 78
+    assert b'bin\tusr/bin\n' in base.read('links.tsv')
+    assert b'APT::Sandbox::User "root"' in base.read('f/etc/apt/apt.conf.d/90estoile')
+    sources = base.read('f/etc/apt/sources.list.d/debian.sources')
+    assert sources.count(b'URIs: https://') == 2 and sources.count(b'Signed-By:') == 2
+    ca = base.read('f/etc/ssl/certs/ca-certificates.crt').decode('ascii')
+    trust = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    trust.load_verify_locations(cadata=ca)
+    assert trust.cert_store_stats()['x509'] == ca.count('BEGIN CERTIFICATE') > 100
+    print('Debian base, PTY, APT sources and TLS bundle passed')
+    for path in apk.namelist() + root.namelist() + base.namelist():
         assert not any(s in path.lower() for s in ('proot', 'steam', 'proton', 'wine', 'qemu')), path
 PY
 bash tests/smoke.sh

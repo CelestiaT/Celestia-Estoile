@@ -672,14 +672,13 @@ struct spwd *getspnam(const char *name) {
 }
 #endif /* !DDNATV_HOST_TEST */
 
-// In app user mode the app's ids are an ordinary user, "deck", whose home is root's (where the
-// session keeps everything). The rootfs lists the app's uid as root's for proot, so these come first.
-#define DDNATV_APP_USER "deck"
+// Present the Android app identity as the desktop account.
+#define DDNATV_APP_USER "celestia"
 
 static int app_user_passwd(const char *name, uid_t uid, int by_name, struct passwd *pwd, char *buf, size_t buflen) {
     if (!app_user_mode()) return ENOENT;
     if (by_name ? (!name || strcmp(name, DDNATV_APP_USER) != 0) : uid != app_uid_now()) return ENOENT;
-    static const char *const fields[] = {DDNATV_APP_USER, "x", "DroidDeck", "/root", "/bin/bash"};
+    static const char *const fields[] = {DDNATV_APP_USER, "x", "Celestia", "/home/celestia", "/bin/bash"};
     size_t need = 0;
     for (size_t i = 0; i < 5; i++) need += strlen(fields[i]) + 1;
     if (!pwd || !buf || need > buflen) return ERANGE;

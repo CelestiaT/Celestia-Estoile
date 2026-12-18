@@ -9,8 +9,8 @@ android {
         applicationId = "org.celestia.estoile"
         minSdk = 28
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0-dev"
+        versionCode = 2
+        versionName = "0.2.0-dev"
         ndk { abiFilters += "arm64-v8a" }
     }
     packaging.jniLibs {
@@ -19,6 +19,7 @@ android {
     }
     sourceSets["main"].apply {
         assets.directories.add("build/runtime/assets")
+        assets.directories.add("build/base")
         jniLibs.directories.add("build/runtime/jniLibs")
     }
 }
@@ -31,3 +32,17 @@ val prepareRuntime by tasks.registering(Exec::class) {
     commandLine("bash", "tools/runtime.sh")
 }
 tasks.named("preBuild") { dependsOn(prepareRuntime) }
+
+dependencies {
+    implementation(files("../build/termux/terminal-emulator.aar", "../build/termux/terminal-view.aar"))
+}
+
+val prepareBase by tasks.registering(Exec::class) {
+    workingDir(rootDir)
+    inputs.files(rootProject.file("tools/base.py"), rootProject.file("tools/base.sha256"),
+        rootProject.fileTree("build/trixie-oci"), rootProject.file("build/ca-certificates.deb"),
+        rootProject.fileTree("build/termux") { include("*.aar") })
+    outputs.dir(layout.buildDirectory.dir("base"))
+    commandLine("python3", "tools/base.py")
+}
+tasks.named("preBuild") { dependsOn(prepareBase) }
