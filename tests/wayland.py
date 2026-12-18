@@ -100,3 +100,25 @@ assert shell('run-as', app, 'sh', '-c', '"test ! -e files/trixie/run/estoile/way
 open_probe()
 pattern(1400, 1010)
 print('Wayland frame, touch, drag, keyboard, mouse, surface restore, teardown and reopen passed')
+
+if '--bench' in sys.argv:
+    # Keep the swipe shorter than the 128-sample SurfaceFlinger history at 120 Hz.
+    import shlex
+    import statistics
+    layer = next(line for line in shell('dumpsys SurfaceFlinger --list').splitlines()
+                 if line.startswith('SurfaceView') and app in line
+                 and 'WaylandActivity' in line and 'BLAST' in line)
+    for run in range(3):
+        shell('dumpsys SurfaceFlinger --latency-clear', shlex.quote(layer))
+        press('swipe', 400, 400, 2350, 1450, 900)
+        time.sleep(.25)
+        rows = shell('dumpsys SurfaceFlinger --latency', shlex.quote(layer)).splitlines()
+        times = [int(row.split()[1]) for row in rows[1:] if len(row.split()) == 3]
+        times = [t for t in times if 0 < t < 2**62]
+        intervals = [(b-a)/1e6 for a, b in zip(times, times[1:]) if b > a]
+        if not intervals:
+            raise RuntimeError('No presentation timestamps')
+        p95 = sorted(intervals)[int(.95*len(intervals))]
+        print(f'{len(times)} presented, {1000/statistics.mean(intervals):.1f} fps, '
+              f'median {statistics.median(intervals):.2f} ms, p95 {p95:.2f} ms')
+    press('keyevent', 'SPACE')

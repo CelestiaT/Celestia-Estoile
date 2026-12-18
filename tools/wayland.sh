@@ -8,10 +8,28 @@ lib=$1/usr/lib/aarch64-linux-gnu
 mkdir -p "$jni" "$assets"
 common=(-std=gnu11 -O2 -Wall -Wextra -Werror -Wno-unused-parameter -Icompositor/protocol compositor/protocol/xdg-shell-protocol.c)
 jdk=$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")
-guest-gcc "${common[@]}" -ffreestanding -fPIC -shared -ffixed-x18 -fno-stack-protector -fno-builtin -nostdlib \
+# Link-only import libraries for the public Android arm64 APIs. Never packaged.
+stubs=$1
+imports() {
+    local libname=$1
+    shift
+    for symbol in "$@"; do
+        printf '.global %s\n.type %s, %%function\n%s: ret\n' "$symbol" "$symbol" "$symbol"
+    done | guest-gcc -shared -nostdlib -Wl,-soname,"$libname.so" -x assembler - -o "$stubs/$libname.so"
+}
+imports libjnigraphics AndroidBitmap_lockPixels AndroidBitmap_unlockPixels
+guest-gcc "${common[@]}" -O3 -ffreestanding -fPIC -shared -ffixed-x18 -fno-stack-protector -fno-builtin -nostdlib \
     -Wl,-z,defs,--allow-shlib-undefined,-z,noexecstack,-z,max-page-size=16384,-soname,libestoilewayland.so \
     -Icompositor/android -I"$jdk/include" -I"$jdk/include/linux" compositor/server.c \
-    -Lapp/src/main/jniLibs/arm64-v8a -lwayland-server -o "$jni/libestoilewayland.so"
+    -Lapp/src/main/jniLibs/arm64-v8a -lwayland-server "$stubs/libjnigraphics.so" -o "$jni/libestoilewayland.so"
 guest-gcc "${common[@]}" -I"$1/usr/include" compositor/client.c -L"$lib" -Wl,-rpath-link,"$lib" -lwayland-client -o "$assets/target"
 cp -L "$lib/libwayland-client.so.0" "$lib/libffi.so.8" "$assets/"
 cp compositor/NOTICE-* "$assets/"
+
+imports libc mmap munmap ioctl strcmp memset memcpy
+imports libandroid AHardwareBuffer_fromHardwareBuffer AHardwareBuffer_describe AHardwareBuffer_lock AHardwareBuffer_unlock
+imports libvulkan vkCreateInstance vkDestroyInstance vkEnumeratePhysicalDevices vkEnumerateDeviceExtensionProperties
+guest-gcc -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-unused-parameter \
+    -ffreestanding -fPIC -shared -ffixed-x18 -fno-stack-protector -fno-builtin -nostdlib \
+    -Wl,-z,defs,-z,noexecstack,-z,max-page-size=16384,-soname,libestoiledma.so \
+    -I"$jdk/include" -I"$jdk/include/linux" -I"$1/usr/include" graphics/receiver.c "$stubs/libc.so" "$stubs/libvulkan.so" "$stubs/libandroid.so" -o "$jni/libestoiledma.so"

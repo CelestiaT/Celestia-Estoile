@@ -14,7 +14,10 @@ static int width, height, keyfd, configured, dirty, focused;
 static uint32_t serial, now;
 // Valid only for the duration of step().
 static JNIEnv *env;
-static jintArray pixels;
+static jobject bitmap;
+extern int AndroidBitmap_lockPixels(JNIEnv *, jobject, void **);
+extern int AndroidBitmap_unlockPixels(JNIEnv *, jobject);
+
 
 static void drop(Resource *r) {
     Resource **slot = wl_resource_get_user_data(r);
@@ -68,9 +71,21 @@ static void commit(ARGS) {
             wl_client_post_implementation_error(client, "expected configured XRGB8888 frame");
             return;
         }
+        void *out;
+        if (AndroidBitmap_lockPixels(env, bitmap, &out)) {
+            wl_client_post_implementation_error(client, "bitmap lock failed");
+            return;
+        }
         wl_shm_buffer_begin_access(b);
-        (*env)->SetIntArrayRegion(env, pixels, 0, width*height, wl_shm_buffer_get_data(b));
+        const uint32_t *src = wl_shm_buffer_get_data(b);
+        uint32_t *restrict dst = out;
+        // Wayland XRGB8888 (little-endian BGRA) to Android RGBA_8888.
+        for (int i = 0; i < width*height; ++i) {
+            uint32_t v = src[i];
+            dst[i] = 0xff000000u | ((v & 255) << 16) | (v & 0xff00) | ((v >> 16) & 255);
+        }
         wl_shm_buffer_end_access(b);
+        AndroidBitmap_unlockPixels(env, bitmap);
         wl_buffer_send_release(buffer);
         forget(NULL, NULL);
         dirty = 1;
@@ -157,12 +172,11 @@ JNI(open)(JNIEnv *e, jobject self, jstring path, jint w, jint h, jint fd) {
     (*e)->ReleaseStringUTFChars(e, path, name);
     return result;
 }
-JNI(step)(JNIEnv *e, jobject self, jintArray dst, jint time) {
-    if ((*e)->GetArrayLength(e, dst) != width*height) return -1;
-    env = e; pixels = dst; now = time; dirty = 0;
+JNI(step)(JNIEnv *e, jobject self, jobject dst, jint time, jint timeout) {
+    env = e; bitmap = dst; now = time; dirty = 0;
     wl_display_flush_clients(display);
-    int rc = wl_event_loop_dispatch(wl_display_get_event_loop(display), 12);
-    pixels = NULL; env = NULL;
+    int rc = wl_event_loop_dispatch(wl_display_get_event_loop(display), timeout);
+    bitmap = NULL; env = NULL;
     wl_display_flush_clients(display);
     return rc < 0 ? -1 : dirty;
 }

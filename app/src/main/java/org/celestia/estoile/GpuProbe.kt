@@ -2,6 +2,8 @@ package org.celestia.estoile
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.net.LocalServerSocket
+import java.util.UUID
 import java.io.File
 import java.nio.ByteBuffer
 import java.util.concurrent.TimeUnit
@@ -68,11 +70,23 @@ object GpuProbe {
             check(frame.length() == 256L * 256 * 4)
             val dma = File(dir, "dmabuf.log")
             builder.command().add("--dmabuf")
-            if (execute(builder, dma)) report(dma.readText().trim().lines().last())
-            else report("DMA-BUF 导出验证未通过")
-            return Bitmap.createBitmap(256,256,Bitmap.Config.ARGB_8888).apply {
-                copyPixelsFromBuffer(ByteBuffer.wrap(frame.readBytes()))
+            val name = "estoile-${UUID.randomUUID()}"
+            builder.environment()["ESTOILE_FRAME_SOCKET"] = name
+            val preview = LocalServerSocket(name).use { server ->
+                check(execute(builder, dma)) { "DMA-BUF 导出或传输失败" }
+                report(dma.readLines().last())
+                DmaFrame.receive(server)
             }
+            // Force independent GPU readback from the actual hardware preview for validation.
+            val copy = checkNotNull(preview.copy(Bitmap.Config.ARGB_8888, false))
+            val received = ByteArray(copy.byteCount)
+            copy.copyPixelsToBuffer(ByteBuffer.wrap(received))
+            copy.recycle()
+            check(received.contentEquals(frame.readBytes())) { "Android DMA-BUF 像素不匹配" }
+            File(dir, "received.rgba").writeBytes(received)
+            report("Android DMA-BUF matched · AHB · EGL import ${DmaFrame.eglImport()}")
+            report(DmaFrame.androidVulkan())
+            return preview
         }
         error("没有通过像素校验的 Turnip 驱动")
     }

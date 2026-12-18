@@ -21,7 +21,7 @@ private object WaylandBridge {
         System.loadLibrary("estoilewayland")
     }
     external fun open(path: String, width: Int, height: Int, fd: Int): Int
-    external fun step(pixels: IntArray, time: Int): Int
+    external fun step(bitmap: Bitmap, time: Int, timeout: Int): Int
     external fun input(kind: Int, x: Int, y: Int, code: Int, time: Int): Int
     external fun close(): Int
 }
@@ -210,18 +210,25 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun render(client: Process, log: File) {
-        val pixels = IntArray(W*H)
+        var activeUntil = 0L
         val bitmap = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) }
+        check(bitmap.rowBytes == W * 4)
         val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        var frames = 0
+        var dispatchNs = 0L
+        var canvasNs = 0L
         var ready = false
         val deadline = SystemClock.uptimeMillis() + 10000
         while (!stopped) {
             check(client.isAlive) { "exit ${client.exitValue()} · ${log.readText().takeLast(150)}" }
             while (true) (queue.poll() ?: break).invoke()
-            val frame = WaylandBridge.step(pixels, SystemClock.uptimeMillis().toInt())
+            val now = SystemClock.uptimeMillis()
+            val start = System.nanoTime()
+            val frame = WaylandBridge.step(bitmap, now.toInt(), if (now < activeUntil) 2 else 16)
             check(frame >= 0) { "Wayland dispatch" }
             if (frame == 1) {
-                bitmap.setPixels(pixels, 0, W, 0, 0, W, H)
+                dispatchNs += System.nanoTime() - start
+                activeUntil = now + 200
                 if (!ready) {
                     ready = true
                     Log.i(TAG, "first wl_shm frame")
@@ -234,13 +241,21 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
             synchronized(lock) {
                 val holder = output
                 if (ready && holder != null && (frame == 1 || refresh)) {
-                    val canvas = holder.lockCanvas() ?: return@synchronized
+                    val drawStart = System.nanoTime()
+                    val canvas = holder.lockHardwareCanvas()
                     try {
                         canvas.drawColor(0xff080e19.toInt())
                         canvas.drawBitmap(bitmap, null, area, paint)
                         refresh = false
                     } finally {
                         holder.unlockCanvasAndPost(canvas)
+                    }
+                    canvasNs += System.nanoTime() - drawStart
+                    if (++frames == 100) {
+                        Log.i(TAG, "100 frames: dispatch+copy ${dispatchNs/100000} us, canvas ${canvasNs/100000} us avg")
+                        frames = 0
+                        dispatchNs = 0
+                        canvasNs = 0
                     }
                 }
             }

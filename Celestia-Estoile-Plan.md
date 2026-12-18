@@ -102,3 +102,9 @@
 2026-12-18，DBY2-W00 已完成单窗口 wl_shm 上屏、等比缩放、输入和 Surface 重建验证。见 [M2b 记录](README.md#040-dev)。当前服务端只实现测试所需的 Wayland v1 接口子集，使用 CPU 拷贝。尚未接入通用桌面客户端、完整键盘映射或 tablet-v2。
 
 M2c 先将 M2a 的线性 DMA-BUF 导出和 M2b 的跨进程显示结合，核对格式、行距、偏移量、同步与释放。先验证 Android 导入能力和像素正确性，再扩展 linux-dmabuf 协议并验证 Zink 与嵌套 KWin。保留 wl_shm 作为对照。压力和倾角的端到端校准留在 M2d。
+
+## 8. M2c-1 与 M2c-2 兼容路径
+
+DBY2-W00 已验证 Turnip 导出线性 RGBA8、SCM_RIGHTS 传递、Android 端等待发送进程退出后映射读取，以及按两端各自行距复制到 HardwareBuffer 后显示、回读。测试只发送一次，生产者先完成 Vulkan 外部队列所有权释放并等待 fence。连续帧仍需限制在途缓冲区数量并等待消费者释放。
+
+Android EGL 未报告 EGL_EXT_image_dma_buf_import。Android Vulkan 报告 VK_KHR_external_memory_fd 与 VK_ANDROID_external_memory_android_hardware_buffer，未报告 VK_EXT_external_memory_dma_buf。不能根据 FD 扩展推断支持直接导入 DMA-BUF。后续保持同步行拷贝作为兼容路径，独立验证 Android 分配的缓冲区能否供 Debian Turnip 导入，检查实际布局、格式和同步，再决定连续呈现方式。外层 Wayland 仍使用 wl_shm，后续需接入 linux-dmabuf 协议并验证 KWin 要求的接口。

@@ -4,6 +4,9 @@
 #include <string.h>
 #include <unistd.h>
 #include <dirent.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <stddef.h>
 #include <linux/dma-buf.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
@@ -94,6 +97,36 @@ static void report_kgsl(void) {
     closedir(fds);
 }
 
+// One-shot, same-device probe. The producer has waited for its Vulkan fence.
+// Only metadata travels in the stream. The kernel retains the queued DMA-BUF.
+static int send_frame(int fd, VkSubresourceLayout layout, VkDeviceSize size) {
+    const char *name = getenv("ESTOILE_FRAME_SOCKET");
+    if (!name) return 0;
+    struct sockaddr_un addr = { .sun_family = AF_UNIX };
+    size_t len = strlen(name);
+    if (!len || len >= sizeof(addr.sun_path)) return 1;
+    memcpy(addr.sun_path+1, name, len);
+    int sock = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (sock < 0) return 1;
+    int failed = 1;
+    if (!connect(sock, (struct sockaddr *)&addr, offsetof(struct sockaddr_un, sun_path)+1+len)) {
+        uint64_t header[] = { DIM, DIM, VK_FORMAT_R8G8B8A8_UNORM, layout.offset, layout.rowPitch, size };
+        struct iovec vec = { header, sizeof(header) };
+        union { struct cmsghdr align; char bytes[CMSG_SPACE(sizeof(int))]; } control = {0};
+        struct msghdr msg = { .msg_iov = &vec, .msg_iovlen = 1,
+            .msg_control = control.bytes, .msg_controllen = sizeof(control) };
+        struct cmsghdr *c = CMSG_FIRSTHDR(&msg);
+        c->cmsg_level = SOL_SOCKET;
+        c->cmsg_type = SCM_RIGHTS;
+        c->cmsg_len = CMSG_LEN(sizeof(int));
+        memcpy(CMSG_DATA(c), &fd, sizeof(fd));
+        failed = sendmsg(sock, &msg, MSG_NOSIGNAL) != sizeof(header);
+    }
+    if (failed) perror("DMA-BUF transfer");
+    close(sock);
+    return failed;
+}
+
 static int verify_fd(VkDevice device, VkImage image, VkDeviceMemory mem, const void *expected) {
     PFN_vkGetMemoryFdKHR exportFd = (PFN_vkGetMemoryFdKHR)vkGetDeviceProcAddr(device, "vkGetMemoryFdKHR");
     if (!exportFd) return 1;
@@ -126,6 +159,7 @@ static int verify_fd(VkDevice device, VkImage image, VkDeviceMemory mem, const v
         if (ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync) < 0) { perror("DMA-BUF sync end"); failed = 1; }
     }
     munmap(map, req.size);
+    if (!failed) failed = send_frame(fd, layout, req.size);
     close(fd);
     printf("DMA-BUF stride=%lu: %s\n", (unsigned long)layout.rowPitch,
            failed ? "verification failed" : "all rows matched");

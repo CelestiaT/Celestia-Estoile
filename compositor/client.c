@@ -13,7 +13,7 @@ static struct wl_shm *shm;
 static struct xdg_wm_base *wm;
 static struct wl_surface *surface;
 static struct wl_buffer *buffer;
-static uint32_t *pixels;
+static uint32_t *pixels, *background;
 static int w, h, x, y, busy, dirty, pressed;
 static unsigned events;
 #define trace(...) do { if (events < 4096) { events++; printf(__VA_ARGS__); } } while (0)
@@ -23,17 +23,21 @@ static void redraw(void) {
     if (busy || !buffer) return;
     dirty = 0;
     busy = 1;
+    // Reuse the grid. Only the crosshair and rings change with input.
+    memcpy(pixels, background, w*h*4);
     uint32_t accent = pressed ? 0xffffb765 : 0xff56ecd4;
     for (int j = 0; j < h; j++) {
-        for (int i = 0; i < w; i++) {
+        for (int i = x-1; i <= x+1; i++)
+            if (i >= 0 && i < w) pixels[j*w+i] = 0xff33868e;
+        if (abs(j-y) <= 1)
+            for (int i = 0; i < w; i++) pixels[j*w+i] = 0xff33868e;
+    }
+    for (int j = y-112; j <= y+112; j++) {
+        if (j < 0 || j >= h) continue;
+        for (int i = x-112; i <= x+112; i++) {
+            if (i < 0 || i >= w) continue;
             int dx = i-x, dy = j-y, r = dx*dx + dy*dy;
-            int a = i < w/2 ? i : w-1-i, b = j < h/2 ? j : h-1-j;
-            uint32_t c = 0xff0c162b + (h-j)*18/h*0x010101 + i*20/w;
-            if (!(i%50) || !(j%50)) c += 0x0b1014;
-            if (!(i%250) || !(j%250)) c += 0x10181a;
-            if ((a >= 18 && a < 22 && b >= 18 && b < 64) ||
-                (b >= 18 && b < 22 && a >= 18 && a < 64))
-                c = j < h/2 ? 0xff58c8ff : 0xffb392ff;
+            uint32_t c = pixels[j*w+i];
             if (r > 110*110 && r < 112*112) c = 0xff41657f;
             if (abs(dx) <= 1 || abs(dy) <= 1) c = 0xff33868e;
             if ((r > 44*44 && r < 49*49) || r < 12*12) c = accent;
@@ -59,6 +63,20 @@ static void configure(EVENT(xdg_surface), uint32_t serial) {
     if (fd < 0 || unlink(path) || ftruncate(fd, size)) { perror("shm file"); exit(3); }
     pixels = mmap(NULL, size, PROT_READ|PROT_WRITE, MAP_SHARED, fd, 0);
     if (pixels == MAP_FAILED) { perror("shm map"); exit(4); }
+    background = malloc(size);
+    if (!background) exit(5);
+    for (int j = 0; j < h; j++) {
+        for (int i = 0; i < w; i++) {
+            int a = i < w/2 ? i : w-1-i, b = j < h/2 ? j : h-1-j;
+            uint32_t c = 0xff0c162b + (h-j)*18/h*0x010101 + i*20/w;
+            if (!(i%50) || !(j%50)) c += 0x0b1014;
+            if (!(i%250) || !(j%250)) c += 0x10181a;
+            if ((a >= 18 && a < 22 && b >= 18 && b < 64) ||
+                (b >= 18 && b < 22 && a >= 18 && a < 64))
+                c = j < h/2 ? 0xff58c8ff : 0xffb392ff;
+            background[j*w+i] = c;
+        }
+    }
     struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, size);
     close(fd);
     buffer = wl_shm_pool_create_buffer(pool, 0, w, h, w*4, WL_SHM_FORMAT_XRGB8888);

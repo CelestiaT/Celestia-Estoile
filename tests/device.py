@@ -38,7 +38,7 @@ def test():
             raise RuntimeError(result)
         if options.gpu and 'GPU 离屏绘制通过' in result:
             for marker in ('Adreno (TM) 660', 'KGSL: /dev/kgsl-3d0',
-                           '65536 / 65536 pixels matched', 'all rows matched'):
+                           '65536 / 65536 pixels matched', 'all rows matched', 'Android DMA-BUF matched · AHB'):
                 if marker not in result:
                     raise RuntimeError(result)
             data = subprocess.check_output(['adb', '-s', options.serial, 'exec-out', 'run-as', APP,
@@ -47,6 +47,10 @@ def test():
                              for value in (x, y, 255 * ((x//32 + y//32) % 2), 255))
             if data != expected:
                 raise RuntimeError('Independent GPU readback mismatch')
+            received = subprocess.check_output(['adb', '-s', options.serial, 'exec-out', 'run-as', APP,
+                                                'cat', 'cache/vulkan/received.rgba'], timeout=10)
+            if received != expected:
+                raise RuntimeError('Cross-process DMA-BUF mismatch')
             return
         if 'Debian 基础测试通过' in result:
             for marker in ('bash  debian 13', 'KGSL O_RDWR OK', 'pthread + shm + Unix socket OK'):
@@ -64,5 +68,5 @@ if __name__ == '__main__':
     options = parser.parse_args()
     for i in range(options.runs):
         test()
-        checks = 'Turnip, DMA-BUF and all 65536 pixels' if options.gpu else 'Debian, IPC and KGSL open'
+        checks = 'Turnip, cross-process DMA-BUF and all 65536 pixels' if options.gpu else 'Debian, IPC and KGSL open'
         print(f'Cold start {i+1}: {checks} passed', flush=True)
