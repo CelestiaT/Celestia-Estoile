@@ -1,0 +1,6 @@
+fzf b87e9ef600cfbd22b2148cd693a8915322975027206feceba9936dae14a73e67 pool/main/f/fzf/fzf_0.60.3-1+b2_arm64.deb
+zoxide 7f92d8f3212c5d6577b7e3d892fcf474daba5374555888d5a5a4fe171575c21e pool/main/r/rust-zoxide/zoxide_0.9.7-1+b1_arm64.deb
+zsh 193914267d6737406ff7312fc30ab961cf55659c71df4061e423caf10cee5ac4 pool/main/z/zsh/zsh_5.9-8+b25_arm64.deb
+zsh-common 400c958c7fdb66a945cad32c0edc81cedcfface0059b5e2beb46097a457099bd pool/main/z/zsh/zsh-common_5.9-8_all.deb
+zsh-autosuggestions ca98c1cc1f6920b4378517f1f97175070640658e3c4e77b4a7604e598586384d pool/main/z/zsh-autosuggestions/zsh-autosuggestions_0.7.1-1_all.deb
+zsh-syntax-highlighting cd81bd5aff6cf90d7ea52ce20f404ee3ff3399edcb5f5230d50e93a913541125 pool/main/z/zsh-syntax-highlighting/zsh-syntax-highlighting_0.8.0-2_all.deb

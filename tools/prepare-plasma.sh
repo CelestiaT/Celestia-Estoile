@@ -7,6 +7,7 @@ if [[ ${1:-} == plasma68 ]]; then
     cache=build/k68/debs
     lock=desktop/plasma68.lock
 fi
+if [[ ${1:-} == zsh ]]; then lock=desktop/zsh.lock; fi
 mkdir -p "$cache"
 fetch_plasma() {
     local dest="$cache/$1.deb" src mirror
@@ -28,3 +29,6 @@ fetch_plasma() {
 }
 export -f fetch_plasma
 xargs -P 10 -n 3 bash -c 'fetch_plasma "$@"' _ <"$lock"
+if [[ ${1:-} == plasma68 ]]; then
+    xargs -P 10 -n 3 bash -c 'fetch_plasma "$@"' _ <desktop/apps68.lock
+fi

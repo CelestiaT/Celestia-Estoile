@@ -272,7 +272,7 @@ python3 tests/device.py "$ANDROID_SERIAL" --runs 3
 
 ## Plasma 6.8.4 独立实验桌面
 
-在已构建并安装 debug APK 的 DBY2-W00 上，退出桌面后执行以下命令。预留约 3 GiB 平板空间。传输时保持 ADB 连接。
+在已构建并安装 debug APK 的 DBY2-W00 上，退出桌面后执行以下命令。预留约 5 GiB 平板空间。传输时保持 ADB 连接。
 
 ```sh
 tools/prepare-plasma.sh plasma68
@@ -283,8 +283,8 @@ adb -s "$SERIAL" shell am instrument -w -e preview 68 org.celestia.estoile/.Plas
 重新打开应用后选择「Plasma 6.8.4 · 实验」。实验入口默认 100%，勾选下方复选框后下次启动为 125%。嵌套 KWin 6.8 根据宿主提供的 wp_fractional_scale_v1 设定比例，KDE 内的缩放滑块不会改变宿主比例。触摸支持 Wayland 文本输入的控件时由 KWin 调起 Plasma Keyboard。顶部的应用键盘仍可手动使用。退出后可切回「Plasma 6.3.6 · 桌面」。
 
 - 实验目录为 `files/m3/plasma68`，使用独立的 home、D-Bus 和 Wayland 套接字。日志在 `cache/plasma68`。这是基于 trixie-slim 展开 sid 和 experimental 软件包的运行时快照，dpkg 数据库只反映底包，请勿在其中用 APT 升级。终端和原桌面的软件源保持不变。
-- `desktop/plasma68.lock` 固定 arm64 软件包的 SHA256 与镜像路径。维护者可用 `tools/resolve-plasma68.sh` 在主机 QEMU 下重新解析签名索引，输出到 `build/k68/plasma.lock`。滚动仓库可能移除旧包，需保留已验证的 `build/k68/debs` 缓存。更新 KWin 时检查 `compositor/kgsl68.c` 依赖的 C++ 符号。
-- 本轮先移植桌面、系统设置与键盘。已接入 M-Pencil 数位笔事件，日用应用尚未迁入。KWin 使用 Zink / Turnip，将单个线性 DMA-BUF 的变化区域上传到 Android GLES 纹理。EGL 初始化失败时回退到 Bitmap。宿主仅支持全尺寸主图层与固定横屏，不支持指针锁定、叠加层和 GPU 热插拔。
+- `desktop/plasma68.lock` 固定 arm64 软件包的 SHA256 与镜像路径。维护者可用 `tools/resolve-plasma68.sh` 在主机 QEMU 下重新解析签名索引，输出完整清单 `build/k68/plasma.lock` 和增量清单 `build/k68/apps.lock`。滚动仓库可能移除旧包，需保留已验证的 `build/k68/debs` 缓存。更新 KWin 时检查 `compositor/kgsl68.c` 依赖的 C++ 符号。
+- 已接入 M-Pencil 数位笔事件和日用应用。KWin 使用 Zink / Turnip，将单个线性 DMA-BUF 的变化区域上传到 Android GLES 纹理。EGL 初始化失败时回退到 Bitmap。宿主仅支持全尺寸主图层与固定横屏，不支持指针锁定、叠加层和 GPU 热插拔。
 - 在上面的测试命令中加 `-e scale yes` 可单独以 125% 启动，移动指针并滚动系统设置，不改启动器偏好。测试会重启应用。固定背景采样只检查 KWin 输出，最终显示还需观察 Android 屏幕。
 
 ### 在 Android Surface 上测量 6.8
@@ -326,4 +326,34 @@ Android 采集笔事件和历史样本，按当前输出比例换算为逻辑坐
 ```sh
 adb -s "$SERIAL" shell am instrument -w -e preview 68 -e devices yes org.celestia.estoile/.PlasmaTest
 adb -s "$SERIAL" shell am instrument -w -e preview 68 -e devices reload -e scale yes org.celestia.estoile/.PlasmaTest
+```
+
+### M3f · 日用应用和 Zsh
+
+0.15.0-dev 的 Plasma 6.8.4 实验桌面使用独立的用户目录。首次安装按前面的完整安装流程执行，已有 6.8 桌面只需覆盖安装 APK 后执行下面的增量安装。先退出桌面，不要清除应用数据。宿主需有本项目的交叉编译工具链、GNU patch、tar 和 unzip。增量安装预留 2 GiB 平板空间。
+
+```sh
+tools/prepare-plasma.sh plasma68
+tools/install-apps68.sh "$SERIAL"
+```
+
+- `desktop/plasma68.lock` 的 797 个底包保持不变。`desktop/apps68.lock` 增加 264 个从签名索引选出的包。安装脚本在宿主校验并解包，然后在桌面目录更新动态库、MIME、GSettings 和证书缓存。仍然不能用 APT 管理这个混合快照。
+- 默认用 Dolphin 打开目录，KWrite 打开文本和常见代码，Gwenview 打开常见图片，Krita 5.3.5 打开 KRA，Firefox ESR 打开 HTML 和网页。已有 mimeapps.list 保留。Krita 使用 Qt 5 Wayland 软件画布，启用 OpenGL 可能在打开图片时触发断言。KWin 仍使用 Zink 和 Turnip。
+- Ghostty 1.4.0 继续使用本项目的 Linux 5.4 兼容构建。终端工具有 curl、wget、git、btop、tree、ncdu、zoxide、fzf、Yazi、ya 和 fastfetch。Yazi 使用 [官方 ARM64 GNU 发行包](https://github.com/sxyazi/yazi/releases/tag/v26.9.1)。安装脚本固定 Ghostty 和 Yazi 下载摘要。
+- Android 限制了全局 CPU 和网络统计。`/usr/local/bin/btop` 由 Debian btop 1.4.8 源码和 `desktop/btop-android.patch` 编译，显示内存和可见进程。进程 CPU 占比按运行时间和 CPU 核数估算。Debian 原始程序仍在 `/usr/bin/btop`，直接运行会因无法读取 /proc/stat 而退出。
+- `celestia` 是 NativeGuest 映射的普通用户。安装了 Zsh 的环境默认使用 `/usr/bin/zsh`，可用 `getent passwd celestia` 查看。维护终端继续使用模拟 root 和 Bash。`/bin/sh` 保持 Debian 默认。三个环境各有自己的 HOME。
+- `desktop/estoile.zshrc` 提供简洁提示符、Git 分支、历史记录、补全、自动建议、语法高亮、zoxide 和 fzf。Ctrl+R 搜索历史，`z` 跳转目录。不加载 Bash 脚本、Oh My Zsh 或第三方镜像环境变量。安装只在缺少 .zshrc 时创建文件。
+
+独立 Debian 13 终端和旧版 Plasma 6.3.6 可分别安装下列 Debian 13 包。先初始化对应环境并退出会话。这里仅安装 Zsh 及其配套工具。
+
+```sh
+tools/install-zsh.sh "$SERIAL" terminal
+tools/install-zsh.sh "$SERIAL" plasma63
+```
+
+调试命令会重启应用。第一轮通过 KDE 打开样例文件和应用，第二轮用临时 PNG 回放笔迹、撤销并向 example.org 发起 HTTPS 请求。截图和日志保存在应用私有的 cache/plasma68 中。核对应用画面时请同时查看截图，测试进程退出码只表示调试脚本完成。
+
+```sh
+adb -s "$SERIAL" shell am instrument -w -e preview 68 -e apps yes org.celestia.estoile/.PlasmaTest
+adb -s "$SERIAL" shell am instrument -w -e preview 68 -e apps krita org.celestia.estoile/.PlasmaTest
 ```

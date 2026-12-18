@@ -678,7 +678,10 @@ struct spwd *getspnam(const char *name) {
 static int app_user_passwd(const char *name, uid_t uid, int by_name, struct passwd *pwd, char *buf, size_t buflen) {
     if (!app_user_mode()) return ENOENT;
     if (by_name ? (!name || strcmp(name, DDNATV_APP_USER) != 0) : uid != app_uid_now()) return ENOENT;
-    static const char *const fields[] = {DDNATV_APP_USER, "x", "Celestia", "/home/celestia", "/bin/bash"};
+    // Match the shell selected by DebianRuntime for this guest. Older roots lack zsh.
+    const char *shell = getenv("SHELL");
+    const char *const fields[] = {DDNATV_APP_USER, "x", "Celestia", "/home/celestia",
+                                  shell && !strcmp(shell, "/usr/bin/zsh") ? "/usr/bin/zsh" : "/bin/bash"};
     size_t need = 0;
     for (size_t i = 0; i < 5; i++) need += strlen(fields[i]) + 1;
     if (!pwd || !buf || need > buflen) return ERANGE;

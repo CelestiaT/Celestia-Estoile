@@ -32,3 +32,6 @@ fi
 if [ -x /usr/bin/ghostty ]; then
     seed terminal-v1 com.mitchellh.ghostty
 fi
+if [ -x /usr/bin/krita ] && [ -x /usr/bin/gwenview ]; then
+    seed graphics-v1 org.kde.gwenview org.kde.krita
+fi

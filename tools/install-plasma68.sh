@@ -9,7 +9,7 @@ work=files/m3/plasma68
 device run-as "$app" test ! -e "$work" || { echo "Preview already exists"; exit 1; }
 test -s desktop/plasma68.lock
 check_space=$(device run-as "$app" df -k . | awk 'NR==2 {print $4}')
-(( check_space >= 3*1024*1024 )) || { echo "Need 3 GiB for staging"; exit 1; }
+(( check_space >= 5*1024*1024 )) || { echo "Need 5 GiB for staging"; exit 1; }
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 awk '{print $2 "  build/k68/debs/" $1 ".deb"}' desktop/plasma68.lock | sha256sum --quiet -c -
@@ -58,4 +58,5 @@ QT_QPA_PLATFORM=offscreen kwin_wayland --version
 QT_QPA_PLATFORM=offscreen plasmashell --version
 QT_QPA_PLATFORM=offscreen plasma-keyboard --version
 GUEST
+tools/install-apps68.sh "$serial"
 device run-as "$app" touch "$work/.ready"

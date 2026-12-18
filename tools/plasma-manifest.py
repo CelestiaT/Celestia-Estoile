@@ -43,3 +43,8 @@ if preview:
     rows = [row.rsplit(" ", 1)[0] for row in rows]
 Path("build/k68/plasma.lock" if preview else "build/plasma-packages.txt").write_text("\n".join(sorted(rows)) + "\n")
 print(f"{len(rows)} packages: {download/2**20:.1f} MiB download, {installed/2**20:.1f} MiB installed (before triggers)")
+if preview:
+    base = set(Path("desktop/plasma68.lock").read_text().splitlines())
+    if not base.issubset(rows):
+        raise RuntimeError("Preview base changed. Review the full lock before extracting the app delta.")
+    Path("build/k68/apps.lock").write_text("\n".join(sorted(set(rows) - base)) + "\n")

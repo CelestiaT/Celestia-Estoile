@@ -268,3 +268,16 @@ DBY2-W00，1920 × 1200，125%，60 Hz。每个样本为预热后 6 秒的 Andro
 真机验收覆盖原生 Touchscreen 取消 Enabled 并 Apply、进入 Drawing Tablet 的 Display 和 Pen 标签、D-Bus 写入压力曲线和两个区域、关闭和恢复两种输入，以及在独立的测试配置中重启会话。测试使用左半输入区映射到右半输出区，笔迹起点应从屏宽的 1/4 移至 3/4。曲线 0,1;1,1; 把第一档压力从约 8192 提升到 34555。测试配置与用户文件分离。
 
 一次切换 Pen 标签时宿主报 single window only 并导致 KWin 退出。原日志没有给出触发限制的资源名。KWin 的 WaylandOutput 允许同时存在多份帧反馈，宿主现按父表面提交收集帧回调，丢弃被同一轮调度中新帧替代的呈现反馈，保留最新一帧的时间戳。修改后同一路径已通过。后续如再触发单实例限制，日志会指出具体资源类型。
+
+## 25. M3f · 应用、命令行工具与登录环境
+
+0.15.0-dev 在 DBY2-W00 上增量安装 Plasma 6.8.4 日用软件。原有 797 包快照保持不变，增加 264 个 Debian 包。桌面和独立终端的根目录仍分离。普通身份通过 NativeGuest 查询，目标平板为 celestia，UID 和 GID 均为 10312。root 用于模拟维护，两个身份都在相同 Android 应用沙箱内。
+
+- 通过 kioclient 打开 Python 文件、主目录、PNG 和 HTML，分别在 KWrite、Dolphin、Gwenview 与 Firefox ESR 截图确认。Ghostty 日志确认默认程序为 /usr/bin/zsh，窗口内模拟输入 pwd 成功。独立终端和旧桌面使用 trixie 的 Zsh 5.9，6.8 桌面使用 5.9.2。以 build/zsh 为参考实现单行提示符和插件，未引入整套 Oh My Zsh、Bash 启动文件或 Hugging Face 镜像配置。
+- Debian experimental 的 Krita 为 6.x，按需求锁定 sid 的 5.3.5。默认 OpenGL 画布在 Qt 5 Wayland 下触发 KisOpenGLModeProber 断言。仅为新配置初始化软件画布。临时 PNG 打开后，笔迹回放可见从细到粗的线条，Ctrl+Z 撤销成功。仍需实笔主观体验。
+- btop 兼容构建在伪终端中显示内存和进程，按 q 退出成功。Android 拒绝访问 /proc/stat 和 /proc/uptime，保留受限范围内的统计。Zsh 导出 ESTOILE_GUEST_CWD 供命令行程序将 getcwd 路径转换回客体路径，解决 ncdu 相对目录扫描失败。
+- experimental 的 curl 与 libcurl4t64 配合现有依赖时在 HTTPS 连接中崩溃，改用同一索引中 sid 的 8.24.0-1 版本。真实桌面中 curl 和 wget 请求 example.org 均返回成功，TLS 验证保持开启。
+
+### 后续排查的刷新问题
+
+用户反馈菜单边缘偶发残留、注销页出现横向大块旧图。宿主按 damage_buffer 外接矩形更新持久纹理，并忽略嵌套表面的普通 damage。菜单阴影、透明度变化和全屏过渡都需要重绘原遮挡区。斜切边缘也可能来自上游渲染或缓冲同步，单帧无法定位。保留渲染逻辑，后续可用相同场景对照完整纹理上传与现有局部更新，比较 DMA-BUF 和 Android Surface 同帧画面，再决定排查哪一层。

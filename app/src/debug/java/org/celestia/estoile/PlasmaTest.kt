@@ -14,6 +14,7 @@ class PlasmaTest : Instrumentation() {
     private var penTest = false
     private var devices: String? = null
     private var apps = false
+    private var painting = false
     private var scaleTest = false
 
     override fun onCreate(arguments: Bundle?) {
@@ -21,6 +22,7 @@ class PlasmaTest : Instrumentation() {
         preview = arguments?.getString("preview") == "68"
         penTest = preview && arguments?.getString("pen") == "yes"
         if (preview) devices = arguments?.getString("devices")
+        painting = preview && arguments?.getString("apps") == "krita"
         apps = arguments?.getString("apps") == "yes"
         scaleTest = arguments?.getString("scale") == "yes"
         start()
@@ -42,10 +44,10 @@ class PlasmaTest : Instrumentation() {
         val w = PlasmaProfile.DEFAULT_WIDTH
         val h = w * 5 / 8
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) }
-        if (devices == "yes" || penTest) {
+        if (devices == "yes" || penTest || painting) {
             File(PlasmaProfile.root(targetContext, true), "home/celestia/.config/estoile-input-test.json").delete()
         }
-        KWinSession(targetContext, false, true, w, preview, if (preview && scaleTest) 150 else 120, tracePen = penTest, isolatedInput = devices != null || penTest).use { session ->
+        KWinSession(targetContext, false, true, w, preview, if (preview && scaleTest) 150 else 120, tracePen = penTest, isolatedInput = devices != null || penTest || painting).use { session ->
             session.run { kwin, _ ->
                 var frames = 0
                 var baseline: IntArray? = null
@@ -229,6 +231,86 @@ class PlasmaTest : Instrumentation() {
                 capture("desktop")
                 tap(40, h - 35)
                 capture("menu")
+                if (painting) {
+                    tap(w - 120, 140)
+                    val tmp = File(PlasmaProfile.root(targetContext, true), "tmp")
+                    val picture = File.createTempFile("estoile-paint-", ".png", tmp)
+                    try {
+                        picture.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                        val painter = session.launch("krita", "/tmp/${picture.name}")
+                        val tools = session.launch("bash", "-c", """
+                            cd ~
+                            getent passwd celestia
+                            export ESTOILE_GUEST_CWD=1
+                            /usr/bin/pwd
+                            ncdu -o - Desktop | head -c 150
+                            echo
+                            curl --max-time 10 -sSI https://example.org/
+                            echo curl=$?
+                            git --version
+                            echo git=$?
+                            wget -T 10 -t 1 --spider https://example.org/
+                        """.trimIndent(), report = "tools")
+                        for (step in 1..5) {
+                            pump(10000)
+                            capture("paint$step")
+                            check(painter.isAlive) { File(dir, "krita.log").readText().takeLast(500) }
+                        }
+                        check(!tools.isAlive)
+                        PenInput(session::writePen).replay(android.graphics.Rect(0, 0, w, h), w, h)
+                        pump(1500)
+                        check(painter.isAlive)
+                        capture("paint-stroke")
+                        for ((kind, code) in listOf(7 to 29, 7 to 44, 8 to 44, 8 to 29)) {
+                            session.input(kind, 0, 0, code, SystemClock.uptimeMillis().toInt())
+                            pump(80)
+                        }
+                        pump(700)
+                        capture("paint-undo")
+                        result.putInt("frames", frames)
+                    } finally {
+                        picture.delete()
+                    }
+                    return@run
+                }
+                if (preview && apps) {
+                    tap(w - 120, 140)
+                    val tmp = File(PlasmaProfile.root(targetContext, true), "tmp")
+                    val text = File.createTempFile("estoile-check-", ".py", tmp)
+                    val picture = File.createTempFile("estoile-check-", ".png", tmp)
+                    val html = File.createTempFile("estoile-check-", ".html", tmp)
+                    try {
+                        text.writeText("print('Celestia-Estoile 星光')\n")
+                        html.writeText("<title>Estoile</title><h1>Firefox on Plasma 6.8</h1>")
+                        picture.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                        fun open(label: String, vararg args: String, wait: Long = 4300) {
+                            session.launch("kioclient", "exec", *args, report = "open-$label")
+                            pump(wait)
+                            capture(label)
+                        }
+                        open("kwrite", "/tmp/${text.name}")
+                        open("dolphin", "/home/celestia")
+                        open("gwenview", "/tmp/${picture.name}")
+                        open("ghostty", "/usr/local/share/applications/com.mitchellh.ghostty.desktop", wait = 5500)
+                        for (code in listOf(25, 17, 32, 28)) for (kind in 7..8) {
+                            session.input(kind, 0, 0, code, SystemClock.uptimeMillis().toInt())
+                            pump(90)
+                        }
+                        pump(800)
+                        capture("shell")
+                        open("firefox", "/tmp/${html.name}", wait = 13000)
+                        open("krita", "/usr/share/applications/org.kde.krita.desktop", wait = 45000)
+                        result.putString("services", session.sessionNames().lineSequence().filter {
+                            listOf("kwrite", "dolphin", "ghostty", "gwenview", "krita", "mozilla").any(it::contains)
+                        }.joinToString())
+                    } finally {
+                        text.delete()
+                        picture.delete()
+                        html.delete()
+                    }
+                    result.putInt("frames", frames)
+                    return@run
+                }
                 if (preview) {
                     check(WaylandBridge.bufferType() == 2)
                     tap(w - 120, 140)

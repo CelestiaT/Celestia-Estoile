@@ -64,7 +64,11 @@ if [[ ${1:-} == plasma68 ]]; then
     guest apt-get -s -t experimental --no-install-recommends install \
         plasma-workspace plasma-desktop kwin-wayland kwin-style-breeze breeze-cursor-theme \
         plasma-keyboard kscreen systemsettings qt6-wayland dbus-daemon fonts-wqy-microhei \
-        qml-qt6 libgles2 libgl1-mesa-dri libegl-mesa0 libvulkan1 libglib2.0-bin >build/k68/apt.txt
+        qml-qt6 libgles2 libgl1-mesa-dri libegl-mesa0 libvulkan1 libglib2.0-bin \
+        kwrite dolphin gwenview firefox-esr krita/sid krita-data/sid libadwaita-1-0 libgtk-4-1 libonig5 \
+        curl/sid libcurl4t64/sid libngtcp2-crypto-ossl0/sid wget git btop tree ncdu zoxide fzf fastfetch zsh zsh-autosuggestions zsh-syntax-highlighting \
+        less file ca-certificates shared-mime-info fonts-dejavu-mono qtwayland5 \
+        >build/k68/apt.txt
     grep '^Inst plasma-workspace ' build/k68/apt.txt
     exit 0
 fi

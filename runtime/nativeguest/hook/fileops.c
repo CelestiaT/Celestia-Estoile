@@ -756,6 +756,16 @@ char *getcwd(char *buf, size_t size) {
     static char *(*orig_getcwd)(char *, size_t) = NULL;
     if (!orig_getcwd) orig_getcwd = (char *(*)(char *, size_t))dlsym(RTLD_NEXT, "getcwd");
     char *res = orig_getcwd ? orig_getcwd(buf, size) : NULL;
+    // CLI tools such as ncdu walk back up to / by name. Exposing the
+    // Android prefix makes them traverse parents outside the guest.
+    if (res && getenv("ESTOILE_GUEST_CWD")) {
+        const char *sub = get_rootfs_subpath(res);
+        if (sub) {
+            if (*sub) memmove(res, sub, strlen(sub) + 1);
+            else { res[0] = '/'; res[1] = '\0'; }
+            return res;
+        }
+    }
     if (res && !buf) return guest_path_of_allocated_mount_source(res);
     if (res) guest_path_of_mount_source(res, strlen(res), size, NULL);
     return res;

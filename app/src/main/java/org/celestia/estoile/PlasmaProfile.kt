@@ -75,7 +75,20 @@ internal object PlasmaProfile {
                 "application/toml", "text/x-cmake", "text/x-makefile", "text/x-qml")
             initial("mimeapps.list", "[Default Applications]\n" +
                 types.joinToString("") { "$it=org.kde.kwrite.desktop;\n" } +
-                "inode/directory=org.kde.dolphin.desktop;\n")
+                "inode/directory=org.kde.dolphin.desktop;\n" +
+                "x-scheme-handler/https=firefox-esr.desktop;\nx-scheme-handler/http=firefox-esr.desktop;\n" +
+                "text/html=firefox-esr.desktop;\n" +
+                if (File(root, "usr/bin/gwenview").canExecute()) {
+                    listOf("png", "jpeg", "webp", "gif", "bmp", "tiff", "svg+xml").joinToString("") {
+                        "image/$it=org.kde.gwenview.desktop;\n"
+                    } + "application/x-krita=org.kde.krita.desktop;\n"
+                } else "")
+        }
+        // Krita 5.3.5 aborts when probing an unavailable Qt 5 GL context.
+        // This setting is local to the paint canvas, leaving KWin on Zink.
+        if (File(root, "usr/bin/krita").canExecute()) {
+            initial("kritadisplayrc", "[General]\nOpenGLRenderer=none\n")
+            initial("kritarc", "useOpenGL=false\n")
         }
         initial("kcminputrc", "[Mouse]\ncursorTheme=breeze_cursors\n")
         // A per-user copy keeps the distro's layout and dpkg checksums intact.

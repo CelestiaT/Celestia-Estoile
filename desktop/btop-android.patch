@@ -1,0 +1,69 @@
+--- a/src/linux/btop_collect.cpp
++++ b/src/linux/btop_collect.cpp
+@@ -378,13 +378,3 @@
+-		Cpu::collect();
+-		if (Runner::coreNum_reset) Runner::coreNum_reset = false;
+-		for (auto& [field, vec] : Cpu::current_cpu.cpu_percent) {
+-			if (not vec.empty() and not v_contains(Cpu::available_fields, field)) Cpu::available_fields.push_back(field);
+-		}
+-		Cpu::cpuName = Cpu::get_cpuName();
+-		Cpu::got_sensors = Cpu::get_sensors();
+-		for (const auto& [sensor, ignored] : Cpu::found_sensors) {
+-			Cpu::available_sensors.push_back(sensor);
+-		}
+-		Cpu::core_mapping = Cpu::get_core_mapping();
+-
+-		Cpu::container_engine = detect_container();
++        // Android restricts system CPU counters and sensors for app UIDs.
++        Cpu::available_fields.push_back("total");
++        Cpu::cpuName = "Snapdragon 888";
+@@ -3282,10 +3272,3 @@
+-			//? Get cpu total times from /proc/stat up to the guest field
+-			cputimes = 0;
+-			pread.open(Shared::procPath / "stat");
+-			if (pread.good()) {
+-				pread.ignore(SSmax, ' ');
+-				int i = 0;
+-				for (uint64_t times; i < 8 and pread >> times; cputimes += times, i++);
+-			}
+-			else throw std::runtime_error("Failure to read /proc/stat");
+-			pread.close();
++            // Normalize visible processes' utime + stime by elapsed CPU capacity.
++            // No system-wide utilization is available on this target.
++            cputimes = static_cast<uint64_t>(uptime * Shared::clkTck * Shared::coreCount);
+@@ -3640,0 +3624,2 @@
++        timespec boot{};
++        if (clock_gettime(CLOCK_BOOTTIME, &boot) == 0) return boot.tv_sec + boot.tv_nsec / 1e9;
+--- a/src/btop_config.cpp
++++ b/src/btop_config.cpp
+@@ -275 +275 @@
+-		{"shown_boxes", "cpu mem net proc"},
++		{"shown_boxes", "mem proc"},
+@@ -278 +278 @@
+-		{"presets", "cpu:1:default,proc:0:default cpu:0:default,mem:0:default,net:0:default cpu:0:block,net:0:tty"},
++		{"presets", "proc:0:default mem:0:default"},
+@@ -345 +345 @@
+-		{"show_disks", true},
++		{"show_disks", false},
+@@ -356 +356 @@
+-		{"show_battery", true},
++		{"show_battery", false},
+@@ -473 +473 @@
+-	vector<string> preset_list = {"cpu:0:default,mem:0:default,net:0:default,proc:0:default"};
++	vector<string> preset_list = {"mem:0:default,proc:0:default"};
+@@ -725,0 +726,3 @@
++        std::erase(new_boxes, "cpu");
++        std::erase(new_boxes, "net");
++        if (new_boxes.empty()) new_boxes = {"mem", "proc"};
+@@ -739,0 +743 @@
++        if (box == "cpu" || box == "net") return false;
+--- a/src/btop.cpp
++++ b/src/btop.cpp
+@@ -97 +97 @@
+-	const string Version = "1.4.8";
++	const string Version = "1.4.8-estoile";
+@@ -1039,2 +1039,2 @@
+-		Config::set_boxes("cpu mem net proc");
+-		Config::set("shown_boxes", "cpu mem net proc"s);
++		Config::set_boxes("mem proc");
++		Config::set("shown_boxes", "mem proc"s);

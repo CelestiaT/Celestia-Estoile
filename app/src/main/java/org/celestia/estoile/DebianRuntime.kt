@@ -69,21 +69,23 @@ object DebianRuntime {
         }
         if (!desktop) GuestNameService.ensureStarted(root)
         val exec = File(context.applicationInfo.nativeLibraryDir, "libddexec.so")
-        val bash = File(root,"usr/bin/bash")
+        val zsh = !admin && File(root, "usr/bin/zsh").canExecute()
+        val shell = File(root, if (zsh) "usr/bin/zsh" else "usr/bin/bash")
+        val loginShell = if (zsh) "/usr/bin/zsh" else "/bin/bash"
         val user = if (admin) "root" else "celestia"
         val cwd = if (admin) File(root, "root") else home
         val guestHome = if (admin) "/root" else "/home/celestia"
         val binds = "$shm:/dev/shm|$home:/home/celestia|/proc/self/fd:/dev/fd"
         val env = mutableListOf(
-            "DDNATV_ROOT=$root", "DDNATV_EXEC=$exec", "DDNATV_REAL_EXE=$bash",
+            "DDNATV_ROOT=$root", "DDNATV_EXEC=$exec", "DDNATV_REAL_EXE=$shell",
             "DDNATV_HOSTNAME=estoile", "DDNATV_BINDS=$binds", "LD_PRELOAD=$hook",
-            "HOME=$guestHome", "PWD=$guestHome", "USER=$user", "LOGNAME=$user", "SHELL=/bin/bash",
+            "HOME=$guestHome", "PWD=$guestHome", "USER=$user", "LOGNAME=$user", "SHELL=$loginShell",
             "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
             "LANG=C.UTF-8", "TERM=xterm-256color", "TZ=${java.util.TimeZone.getDefault().id}",
             "PS1=$user@estoile:\\w\\\$ "
         )
         if (!admin) env.add("DDNATV_USER=app")
         return Shell(arrayOf(exec.path, ld.path, ld.path, "--library-path",
-            "$root/$LIB:$root/usr/lib", "--argv0", "bash", bash.path, "-i"), cwd.path, env.toTypedArray())
+            "$root/$LIB:$root/usr/lib", "--argv0", shell.name, shell.path, "-i"), cwd.path, env.toTypedArray())
     }
 }
