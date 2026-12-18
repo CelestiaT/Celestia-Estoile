@@ -56,6 +56,26 @@ static int sync_read(int fd, uint64_t phase) {
     return ioctl(fd, DMA_BUF_IOCTL_SYNC, &s);
 }
 
+// Android GLES 3 client memory upload. GLES consumes the source before
+// returning, so KWin can reuse it without waiting for the subsequent draw.
+extern void glPixelStorei(unsigned name, int value);
+extern void glTexSubImage2D(unsigned target, int level, int x, int y, int w, int h,
+                            unsigned format, unsigned type, const void *pixels);
+enum { TEXTURE_2D=0x0de1, RGBA=0x1908, UNSIGNED_BYTE=0x1401, UNPACK_ROW_LENGTH=0x0cf2 };
+
+int upload_dma(struct wl_resource *buffer, int x, int y, int w, int h, int *swap) {
+    if (!wl_resource_instance_of(buffer, &wl_buffer_interface, &buffer_ops)) return -1;
+    struct plane *p = wl_resource_get_user_data(buffer);
+    if (!p->base || x < 0 || y < 0 || w <= 0 || h <= 0 || w > width-x || h > height-y) return -1;
+    if (sync_read(p->fd, DMA_BUF_SYNC_START)) return -1;
+    glPixelStorei(UNPACK_ROW_LENGTH, p->stride/4);
+    glTexSubImage2D(TEXTURE_2D, 0, x, y, w, h, RGBA, UNSIGNED_BYTE,
+                    (char *)p->base + p->offset + y*p->stride + x*4);
+    glPixelStorei(UNPACK_ROW_LENGTH, 0);
+    *swap = p->format == XRGB8888 || p->format == ARGB8888;
+    return sync_read(p->fd, DMA_BUF_SYNC_END);
+}
+
 int copy_dma(struct wl_resource *buffer, void *pixels) {
     if (!wl_resource_instance_of(buffer, &wl_buffer_interface, &buffer_ops)) return -1;
     struct plane *p = wl_resource_get_user_data(buffer);

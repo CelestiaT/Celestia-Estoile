@@ -26,12 +26,13 @@ for path in staging/fractional-scale/fractional-scale-v1 stable/presentation-tim
     wayland-scanner private-code "$xml" "$base.c"
     protocols+=("$base.c")
 done
-imports libc fcntl mmap munmap ioctl strcmp memset memcpy malloc calloc free close lseek fstat
+imports libc fcntl mmap munmap ioctl strcmp memset memcpy malloc calloc free close lseek fstat read clock_gettime
+imports libGLESv3 glPixelStorei glTexSubImage2D
 imports libjnigraphics AndroidBitmap_lockPixels AndroidBitmap_unlockPixels
 guest-gcc "${common[@]}" -O3 -ffreestanding -fPIC -shared -ffixed-x18 -fno-stack-protector -fno-builtin -nostdlib \
     -Wl,-z,defs,--allow-shlib-undefined,-z,noexecstack,-z,max-page-size=16384,-soname,libestoilewayland.so \
     -Icompositor/android -I"$1" "${protocols[@]}" -I"$jdk/include" -I"$jdk/include/linux" compositor/server.c compositor/dmabuf.c compositor/protocol/linux-dmabuf-v1-protocol.c "$stubs/libc.so" \
-    -Lapp/src/main/jniLibs/arm64-v8a -lwayland-server "$stubs/libjnigraphics.so" -o "$jni/libestoilewayland.so"
+    -Lapp/src/main/jniLibs/arm64-v8a -lwayland-server "$stubs/libjnigraphics.so" "$stubs/libGLESv3.so" -o "$jni/libestoilewayland.so"
 xml=$1/usr/share/wayland-protocols/stable/tablet/tablet-v2.xml
 wayland-scanner client-header "$xml" "$1/usr/include/tablet-client.h"
 wayland-scanner private-code "$xml" "$1/tablet.c"

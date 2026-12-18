@@ -1,5 +1,7 @@
 // Single-window protocol probe. Only the Wayland worker calls these functions.
 #include <jni.h>
+#include <unistd.h>
+#include <time.h>
 #include "dmabuf.h"
 #include <wayland-server.h>
 #include "xdg-shell-server-protocol.h"
@@ -11,7 +13,29 @@ static struct wl_display *display;
 static struct wl_client *owner;
 static Resource *surface, *xdg, *top, *pointer, *touch, *keyboard, *buffer, *callback;
 static struct wl_listener gone, in_use;
-static int nested;
+static int nested, swap_rb, pixels_updated;
+static jlong transfer_ns;
+static struct wl_event_source *wake;
+static jlong nanos(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (jlong)t.tv_sec*1000000000 + t.tv_nsec;
+}
+static int drain(int fd, uint32_t mask, void *data) {
+    char bytes[256];
+    if (mask & WL_EVENT_READABLE) (void)read(fd, bytes, sizeof(bytes));
+    return 0;
+}
+JNI(watchInput)(JNIEnv *e, jobject self, jint fd) {
+    if (wake) wl_event_source_remove(wake);
+    wake = fd < 0 ? NULL : wl_event_loop_add_fd(wl_display_get_event_loop(display), fd, WL_EVENT_READABLE, drain, NULL);
+    return fd < 0 || wake ? 0 : -1;
+}
+JNI(swapChannels)(JNIEnv *e, jobject self) { return swap_rb; }
+JNI(updatedPixels)(JNIEnv *e, jobject self) { return pixels_updated; }
+JNIEXPORT jlong JNICALL Java_org_celestia_estoile_WaylandBridge_transferNs(JNIEnv *e, jobject self) {
+    return transfer_ns;
+}
 static int logical_width;
 static void geometry(ARGS, int32_t x, int32_t y, int32_t w, int32_t h) {
     if (nested && w > 0 && h > 0) logical_width = w;
@@ -87,19 +111,23 @@ static void attach(ARGS, Resource *next, int32_t x, int32_t y) {
     buffer = next;
     if (buffer) wl_resource_add_destroy_listener(buffer, &gone);
 }
-// Both surface and buffer damage are in pixels at scale 1, normal transform.
-// The worker retains one Bitmap for the session. Always copy the first frame.
+// Retain the pixel bounds of the damage until the parent commits.
+// Always initialize the whole target on its first frame.
 static int left, right, upper, lower, have_frame;
 static int pending_scale, current_scale;
 static void ignore_rect(ARGS, int32_t x, int32_t y, int32_t w, int32_t h) {}
 static void damage(ARGS, int32_t x, int32_t y, int32_t w, int32_t h) {
-    if (resource != surface || w <= 0 || h <= 0 || x >= width || y >= height) return;
+    if ((!nested && resource != surface) || w <= 0 || h <= 0 || x >= width || y >= height) return;
     int64_t x2 = (int64_t)x + w, y2 = (int64_t)y + h;
     if (x2 <= 0 || y2 <= 0) return;
     if (x < left) left = x < 0 ? 0 : x;
     if (y < upper) upper = y < 0 ? 0 : y;
     if (x2 > right) right = x2 > width ? width : (int)x2;
     if (y2 > lower) lower = y2 > height ? height : (int)y2;
+}
+static void surface_damage(ARGS, int32_t x, int32_t y, int32_t w, int32_t h) {
+    // Only damage_buffer has pixel coordinates on KWin's scaled subsurface.
+    if (!nested) damage(client,resource,x,y,w,h);
 }
 static void frame(ARGS, uint32_t id) {
     if (resource == cursor) {
@@ -138,6 +166,8 @@ static void commit(ARGS) {
             wl_client_post_implementation_error(client, "expected configured XRGB8888 frame");
             return;
         }
+        jlong start = nanos();
+        pixels_updated = width * height;
         int slot = dma_slot(buffer);
         last_kind = b ? 1 : slot < 0 ? 2 : 3;
         if (slot >= 0) {
@@ -150,6 +180,20 @@ static void commit(ARGS) {
             wl_resource_add_destroy_listener(sampling, &in_use);
             forget(NULL, NULL);
             dirty = 2 + slot;
+        } else if (nested && !bitmap && !b) {
+            if (!have_frame || left >= right || upper >= lower) {
+                left = upper = 0;
+                right = width;
+                lower = height;
+            }
+            pixels_updated = (right-left)*(lower-upper);
+            if (upload_dma(buffer,left,upper,right-left,lower-upper,&swap_rb)) {
+                wl_client_post_implementation_error(client, "DMA-BUF texture upload failed");
+                return;
+            }
+            wl_buffer_send_release(buffer);
+            forget(NULL, NULL);
+            dirty = 1;
         } else {
             void *out;
             if (!bitmap || AndroidBitmap_lockPixels(env, bitmap, &out)) {
@@ -185,6 +229,7 @@ static void commit(ARGS) {
             forget(NULL, NULL);
             dirty = 1;
         }
+        transfer_ns = nanos() - start;
         if (!focused) {
             if (pointer) {
                 wl_pointer_send_enter(pointer, next_serial(), surface, 0, 0);
@@ -194,7 +239,7 @@ static void commit(ARGS) {
             focused = 1;
         }
     }
-    if (dirty) have_frame = last_kind == 1;
+    if (dirty) have_frame = last_kind == 1 || (nested && !bitmap);
     left = width; upper = height;
     right = lower = 0;
     if (callback || present) committed = 1;
@@ -216,7 +261,7 @@ static void make_region(ARGS, uint32_t id) {
     create(client,id,&wl_region_interface,&region_ops,NULL);
 }
 static const struct wl_surface_interface surface_ops = {
-    .destroy=destroy, .attach=attach, .damage=damage, .frame=frame, .commit=commit,
+    .destroy=destroy, .attach=attach, .damage=surface_damage, .frame=frame, .commit=commit,
     .set_opaque_region=region, .set_input_region=region, .damage_buffer=damage,
     .set_buffer_scale=scale, .set_buffer_transform=transform
 };
@@ -277,6 +322,8 @@ static int publish(const struct wl_interface *type) {
 }
 JNI(close)(JNIEnv *e, jobject self) {
     if (display) {
+        if (wake) wl_event_source_remove(wake);
+        wake = NULL;
         forget(NULL, NULL);
         end_sampling(NULL, NULL);
         wl_display_destroy_clients(display);
@@ -290,6 +337,7 @@ JNI(open)(JNIEnv *e, jobject self, jstring path, jint w, jint h, jint fd, jlong 
     preferred_scale = scale120;
     nested = device != 0; logical_width = w;
     width = w; height = h; keyfd = fd;
+    left = width; upper = height; right = lower = 0;
     current_scale = pending_scale = 1;
     serial = configured = focused = committed = have_frame = 0;
     gone.notify = forget;
@@ -306,8 +354,11 @@ JNI(open)(JNIEnv *e, jobject self, jstring path, jint w, jint h, jint fd, jlong 
 JNI(step)(JNIEnv *e, jobject self, jobject dst, jint time, jint timeout) {
     // The previous frame has been submitted to Android before the next step.
     if (present && committed) {
-        uint32_t ms = time;
-        wp_presentation_feedback_send_presented(present,0,ms/1000,(ms%1000)*1000000,
+        // wp_presentation uses CLOCK_MONOTONIC, not wl_callback's wrapping
+        // 32-bit millisecond timestamp. Keep sub-millisecond scheduling data.
+        uint64_t stamp = nanos();
+        uint64_t sec = stamp / 1000000000;
+        wp_presentation_feedback_send_presented(present,sec >> 32,(uint32_t)sec,stamp % 1000000000,
                                                16666667,0,++sequence,0);
         wl_resource_destroy(present);
     }

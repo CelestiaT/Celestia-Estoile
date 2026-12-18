@@ -284,5 +284,22 @@ adb -s "$SERIAL" shell am instrument -w -e preview 68 org.celestia.estoile/.Plas
 
 - 实验目录为 `files/m3/plasma68`，使用独立的 home、D-Bus 和 Wayland 套接字。日志在 `cache/plasma68`。这是基于 trixie-slim 展开 sid 和 experimental 软件包的运行时快照，dpkg 数据库只反映底包，请勿在其中用 APT 升级。终端和原桌面的软件源保持不变。
 - `desktop/plasma68.lock` 固定 arm64 软件包的 SHA256 与镜像路径。维护者可用 `tools/resolve-plasma68.sh` 在主机 QEMU 下重新解析签名索引，输出到 `build/k68/plasma.lock`。滚动仓库可能移除旧包，需保留已验证的 `build/k68/debs` 缓存。更新 KWin 时检查 `compositor/kgsl68.c` 依赖的 C++ 符号。
-- 本轮先移植桌面、系统设置与键盘。尚未迁入日用应用和旧版压感模块，手写笔按指针处理。KWin 使用 Zink / Turnip，经单个线性 DMA-BUF 复制到 Android Bitmap。宿主仅支持全尺寸主图层与固定横屏，不支持指针锁定、叠加层和 GPU 热插拔。
+- 本轮先移植桌面、系统设置与键盘。尚未迁入日用应用和旧版压感模块，手写笔按指针处理。KWin 使用 Zink / Turnip，将单个线性 DMA-BUF 的变化区域上传到 Android GLES 纹理。EGL 初始化失败时回退到 Bitmap。宿主仅支持全尺寸主图层与固定横屏，不支持指针锁定、叠加层和 GPU 热插拔。
 - 在上面的测试命令中加 `-e scale yes` 可单独以 125% 启动，移动指针并滚动系统设置，不改启动器偏好。测试会重启应用。固定背景采样只检查 KWin 输出，最终显示还需观察 Android 屏幕。
+
+### 在 Android Surface 上测量 6.8
+
+保持平板亮屏解锁，先保存工作并退出桌面。每次测试会重启应用，采用启动器中已有的分辨率和缩放设置。测试会在独立桌面移动指针，避免在运行期间操作平板。
+
+```sh
+for mode in bitmap texture; do
+    adb -s "$SERIAL" shell am instrument -w -e path "$mode" org.celestia.estoile/.FrameTest
+    adb -s "$SERIAL" shell am instrument -w -e path "$mode" -e stress yes org.celestia.estoile/.FrameTest
+done
+```
+
+- 每轮预热后采样 6 秒。普通测试在移动前、归位后和 Surface 重建后用 PixelCopy 保存画面。压力测试运行一个全屏渐变 QML 窗口。
+- `transferUs` 包括 DMA-BUF 同步和像素传输，`postUs` 包括绘制和提交等待，`gapUs` 为连续提交的时间间隔。三个数依次为 P50、P95、P99，单位微秒。`over33ms` 统计超过两个 60 Hz 刷新周期的间隔。提交帧数无法直接代表屏幕实际显示帧数。
+- 记录保存在应用私有 `cache/plasma68`，每行 CSV 按顺序记录提交结束时间、像素传输耗时、提交耗时和更新像素数，时间单位为纳秒。`bitmap` 保留原整帧复制路径作为基线，`texture` 使用当前渲染路径。无窗口的 `.PlasmaTest` 仍使用 Bitmap 读取 KWin 输出。
+
+静态壁纸下完成普通测试后运行 `python3 tests/frame-surface.py "$SERIAL" texture`，对比 Android 最终画面在指针归位和 Surface 重建后的差异。该检查忽略底部时钟区域，测试时请勿打开弹窗或动态壁纸。
