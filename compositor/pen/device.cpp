@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "inputdevice.h"
+#ifdef ESTOILE_KWIN68
+#include "settings.h"
+#endif
 #include <QCoreApplication>
 #include <QSocketNotifier>
 #include <QTimer>
@@ -83,6 +86,9 @@ public:
 void startup() {
     // ProcessBuilder gives this KWin instance a private pipe. No listening socket.
     QTimer::singleShot(0, qApp, [] {
+#ifdef ESTOILE_KWIN68
+        Estoile::registerDevices();
+#endif
         auto reader = new QSocketNotifier(STDIN_FILENO, QSocketNotifier::Read, qApp);
         QObject::connect(reader, &QSocketNotifier::activated, reader, [reader] {
             static Tablet *tablet = nullptr;
@@ -97,6 +103,10 @@ void startup() {
             if (used != sizeof(sample)) return;
             used = 0;
             if (!InputRedirection::s_self) return;
+#ifdef ESTOILE_KWIN68
+            if (sample.phase == 5) { Estoile::setInputEnabled(sample.x != 0, sample.y != 0); return; }
+            if (!Estoile::mapPen(sample.phase, sample.x, sample.y, sample.pressure)) return;
+#endif
             if (!tablet) {
                 tablet = new Tablet;
                 tablet->setParent(qApp);

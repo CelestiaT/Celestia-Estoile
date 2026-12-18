@@ -258,3 +258,13 @@ DBY2-W00，1920 × 1200，125%，60 Hz。每个样本为预热后 6 秒的 Andro
 初次通过 LD_PRELOAD 启动时，Plasma Keyboard 继承了只在 KWin 中存在的符号依赖，导致键盘退出。改用 glibc 加载器的 --preload 参数，仅对当前 KWin 进程加载 KGSL 兼容库和数位笔模块。保留 NativeGuest 的环境变量供子进程使用。已回归虚拟键盘实际键入。
 
 1920 × 1200 的 100% 和 125% 两次回放分别匹配 9 个接触样本，覆盖 8 档压力和抬笔、四个倾斜方向、历史事件与离开状态。旧版 6.3.6 的准星测试同样通过。实笔验收与具体绘图应用的兼容性另行确认。
+
+## 24. M3e · Plasma 6.8.4 的触摸屏和数位板设置
+
+6.8.4 的嵌套 Wayland 后端没有创建 libinput Connection。仅在该版本的 KWin 进程中，通过 QtDBus 的 QDBusVirtualObject 在 /org/kde/KWin/InputDevice 下提供两个固定设备。Touchscreen 使用 ListTouch，Drawing Tablet 读取 devicesSysNames 和 tabletTool。KDE 可以在首次落笔之前显示设置。设备仍由 Android 管理，不要求访问 /dev/input 或 uinput。libwacom 查询不到对应的 udev 节点，设置页使用通用数位笔布局。当前没有笔侧键和数位板按键的事件源。
+
+在 ~/.config/estoile-input.json 中用 QSaveFile 原子保存支持的选项。触摸开关按接触序列生效，手写笔开关在离开感应区后对下一次接近生效。笔坐标在逻辑空间按归一化输入和输出矩形变换，压力使用 KDE 的两个贝塞尔控制点。Android 顶栏「输入设备」用已有私有管道的第 5 号控制消息设置两个开关。即使桌面端禁用了全部输入，也能恢复开关并保留其他选项。
+
+真机验收覆盖原生 Touchscreen 取消 Enabled 并 Apply、进入 Drawing Tablet 的 Display 和 Pen 标签、D-Bus 写入压力曲线和两个区域、关闭和恢复两种输入，以及在独立的测试配置中重启会话。测试使用左半输入区映射到右半输出区，笔迹起点应从屏宽的 1/4 移至 3/4。曲线 0,1;1,1; 把第一档压力从约 8192 提升到 34555。测试配置与用户文件分离。
+
+一次切换 Pen 标签时宿主报 single window only 并导致 KWin 退出。原日志没有给出触发限制的资源名。KWin 的 WaylandOutput 允许同时存在多份帧反馈，宿主现按父表面提交收集帧回调，丢弃被同一轮调度中新帧替代的呈现反馈，保留最新一帧的时间戳。修改后同一路径已通过。后续如再触发单实例限制，日志会指出具体资源类型。

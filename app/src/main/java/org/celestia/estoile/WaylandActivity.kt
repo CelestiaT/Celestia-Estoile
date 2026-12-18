@@ -121,6 +121,25 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                     }
                 }
             })
+            if (preview) addView(Button(context).apply {
+                text = "输入设备"
+                setOnClickListener {
+                    onDesktop { desktop ->
+                        val enabled = desktop.inputEnabled()
+                        runOnUiThread {
+                            if (isFinishing || isDestroyed) return@runOnUiThread
+                            android.app.AlertDialog.Builder(this@WaylandActivity)
+                                .setTitle("桌面输入设备")
+                                .setMultiChoiceItems(arrayOf("触摸屏", "M-Pencil"), enabled) { _, i, checked ->
+                                    enabled[i] = checked
+                                }
+                                .setNeutralButton("全部启用") { _, _ -> onDesktop { it.setInputEnabled(true, true) } }
+                                .setPositiveButton("应用") { _, _ -> onDesktop { it.setInputEnabled(enabled[0], enabled[1]) } }
+                                .setNegativeButton("取消", null).show()
+                        }
+                    }
+                }
+            })
             if (plasma) addView(toggle)
         })
         if (kwin && !quick && !plasma) status.setOnLongClickListener { pen.replay(area); true }

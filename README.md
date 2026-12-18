@@ -132,7 +132,7 @@ QEMU_AARCH64="$PWD/build/usr/bin/qemu-aarch64" tools/desktop-check.sh
 
 主界面「桌面分辨率」提供 1280 × 800、1600 × 1000、1920 × 1200（默认）、2240 × 1400、2560 × 1600。用左上角「返回」退出会话后选择，重新进入生效。KDE 的 System Settings 管理桌面偏好，嵌套输出尺寸由 Android 端决定。分辨率越高，软件合成成本越高。
 
-KDE 的 Scale 控制逻辑缩放。Android 主界面控制输出像素数。在已有 110% 配置的设备上，覆盖安装 0.13.1-dev 即可恢复启动，无需清除数据或重装 Debian。触摸和笔坐标按 WL-0 的逻辑缩放换算。系统设置中的触屏和数位板页枚举 libinput 管理的设备，无法配置 Android 转发的触摸或 M-Pencil。
+KDE 的 Scale 控制逻辑缩放。Android 主界面控制输出像素数。在已有 110% 配置的设备上，覆盖安装 0.13.1-dev 即可恢复启动，无需清除数据或重装 Debian。触摸和笔坐标按 WL-0 的逻辑缩放换算。6.3.6 的触屏和数位板页无法配置 Android 转发的输入。6.8.4 实验桌面已单独接入这两个设置页。
 
 M3b 已安装的设备请退出桌面，在重新构建并覆盖安装 APK 后执行 `tools/prepare-plasma.sh` 和 `tools/upgrade-plasma.sh "$SERIAL"`，原有 HOME 保留。KWrite 默认处理纯文本与常用代码，Debian 依赖的 Kate 也在菜单中。Dolphin 管理文件。Android 的 Debian 终端继续可用。
 
@@ -308,6 +308,22 @@ done
 
 打开「Plasma 6.8.4 · 实验」，等待面板出现。点顶部「试笔」打开全屏准星。用 M-Pencil 从轻到重划线，观察橙色压力环。把笔杆向右、向下倾斜，蓝点应跟随笔杆方向。点「结束试笔」返回同一桌面。
 
-Android 采集笔事件和历史样本，按当前输出比例换算为逻辑坐标。KWin 6.8.4 接收绝对位置、压力、两个方向的倾角、接近和离开事件，再通过 Wayland tablet-v2 发给支持的应用。普通 Plasma 会话不记录原始笔迹。准星诊断客户端会把收到的测试事件写到应用私有的 `cache/plasma68/estoile-target.log`。KDE 数位板设置的 libinput 设备列表仍无法配置该设备。
+Android 采集笔事件和历史样本，按当前输出比例换算为逻辑坐标。KWin 6.8.4 接收绝对位置、压力、两个方向的倾角、接近和离开事件，再通过 Wayland tablet-v2 发给支持的应用。普通 Plasma 会话不记录原始笔迹。准星诊断客户端会把收到的测试事件写到应用私有的 `cache/plasma68/estoile-target.log`。
 
 先保存工作并退出应用，再运行 `python3 tests/pen.py "$SERIAL" --plasma68`。调试程序会重启应用，在 1920 × 1200 的 100% 和 125% 缩放下分别回放合成笔迹，逐样本核对时间、坐标、压力、倾角和抬笔。只在自动测试时启用 6.8 的源样本文件 `cache/plasma68/pen.bin`。
+
+### 在 Plasma 6.8.4 中配置触摸和笔
+
+从 0.14.1-dev 起，进入 System Settings，搜索 Touchscreen 或 Drawing Tablet。单设备时 KDE 可能隐藏设备选择器，直接显示设置。
+
+- Touchscreen 的 Enabled 控制 Celestia Touchscreen。取消勾选并应用后，手指无法操作 Linux 桌面。可用笔操作，或点 Android 顶栏「输入设备」→「全部启用」恢复两种输入。顶栏也能单独关闭 M-Pencil。已打开的设置页如仍显示旧值，请重新进入。
+- Drawing Tablet 的 Pen 页可调压力曲线。用「试笔」对比轻压和重压。切换到相对模式后，抬笔再落下会从上次位置继续移动。
+- Display 页可设笔的有效区域和屏幕映射区域。要修改 Mapped Area，先在 Map to screen 中选择固定输出 WL-0。只有一个横屏输出，映射到整个工作区也使用这块屏幕。超出映射范围的坐标限制在边界。
+- 设置保存在实验桌面的 `~/.config/estoile-input.json`。顶栏「全部启用」保留压感和区域设置。KDE 的 Defaults 用于恢复默认曲线和区域。当前未接入 libwacom 硬件信息、数位板快捷键、旋转校准和硬件压力阈值。
+
+以下调试命令会重启应用，请先保存工作并退出。两轮共用独立的 `estoile-input-test.json`，请按顺序运行。第一轮的界面点击按英文默认窗口位置和 1920 × 1200 布局编写。
+
+```sh
+adb -s "$SERIAL" shell am instrument -w -e preview 68 -e devices yes org.celestia.estoile/.PlasmaTest
+adb -s "$SERIAL" shell am instrument -w -e preview 68 -e devices reload -e scale yes org.celestia.estoile/.PlasmaTest
+```

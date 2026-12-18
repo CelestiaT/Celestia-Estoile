@@ -12,6 +12,7 @@ import java.io.File
 class PlasmaTest : Instrumentation() {
     private var preview = false
     private var penTest = false
+    private var devices: String? = null
     private var apps = false
     private var scaleTest = false
 
@@ -19,6 +20,7 @@ class PlasmaTest : Instrumentation() {
         super.onCreate(arguments)
         preview = arguments?.getString("preview") == "68"
         penTest = preview && arguments?.getString("pen") == "yes"
+        if (preview) devices = arguments?.getString("devices")
         apps = arguments?.getString("apps") == "yes"
         scaleTest = arguments?.getString("scale") == "yes"
         start()
@@ -40,7 +42,10 @@ class PlasmaTest : Instrumentation() {
         val w = PlasmaProfile.DEFAULT_WIDTH
         val h = w * 5 / 8
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) }
-        KWinSession(targetContext, false, true, w, preview, if (preview && scaleTest) 150 else 120, tracePen = penTest).use { session ->
+        if (devices == "yes" || penTest) {
+            File(PlasmaProfile.root(targetContext, true), "home/celestia/.config/estoile-input-test.json").delete()
+        }
+        KWinSession(targetContext, false, true, w, preview, if (preview && scaleTest) 150 else 120, tracePen = penTest, isolatedInput = devices != null || penTest).use { session ->
             session.run { kwin, _ ->
                 var frames = 0
                 var baseline: IntArray? = null
@@ -79,15 +84,80 @@ class PlasmaTest : Instrumentation() {
                 for (service in listOf("org.kde.KWin", "org.kde.plasmashell", "org.kde.ActivityManager", "org.kde.kded6")) {
                     check("\"$service\"" in names) { "Missing $service" }
                 }
-                if (penTest) {
+                if (devices != null) {
+                    val base = "/org/kde/KWin/InputDevice"
+                    val iface = "org.kde.KWin.InputDevice"
+                    val props = "org.freedesktop.DBus.Properties"
+                    val pen = "$base/estoile_mpencil"
+                    fun call(path: String, method: String, vararg args: String): String {
+                        val p = session.launch("gdbus", "call", "--session", "--dest", "org.kde.KWin",
+                            "--object-path", path, "--method", method, *args)
+                        repeat(40) { if (p.isAlive) pump(100) }
+                        val response = File(dir, "gdbus.log").readText()
+                        check(!p.isAlive && p.exitValue() == 0) { response }
+                        return response
+                    }
+                    check("estoile_touch" in call(base, "org.kde.KWin.InputDeviceManager.ListTouch"))
+                    check("estoile_mpencil" in call(base, "$props.Get", "org.kde.KWin.InputDeviceManager", "devicesSysNames"))
+                    if (devices == "yes") {
+                        session.launch("systemsettings", "kcm_touchscreen", report = "touchscreen")
+                        pump(4000)
+                        capture("touchscreen")
+                        if (!scaleTest) {
+                            // Centered default English KCM at 1920x1200.
+                            tap(1061, 361)
+                            tap(1377, 891)
+                            capture("touch-disabled")
+                            check(!session.inputEnabled()[0]) { "Touchscreen Apply did not disable touch" }
+                            session.setInputEnabled(true, true)
+                            pump(400)
+                        }
+                        session.launch("systemsettings", "kcm_tablet", report = "tablet")
+                        pump(3800)
+                        capture("tablet")
+                        if (!scaleTest) {
+                            tap(1095, 344)
+                            capture("stylus")
+                        }
+                        call("$base/estoile_touch", "$props.Set", iface, "enabled", "<false>")
+                        check(!session.inputEnabled()[0])
+                        call(pen, "$props.Set", iface, "enabled", "<false>")
+                        check(!session.inputEnabled()[1])
+                        session.setInputEnabled(true, true)
+                        pump(400)
+                        check(session.inputEnabled().all { it })
+                        call(pen, "$props.Set", iface, "pressureCurve", "<'0,1;1,1;'>")
+                        call(pen, "$props.Set", iface, "inputArea", "<(0.0,0.0,0.5,1.0)>")
+                        call(pen, "$props.Set", iface, "outputArea", "<(0.5,0.0,0.5,1.0)>")
+                    }
+                    check("0,1;1,1;" in call(pen, "$props.Get", iface, "pressureCurve"))
+                }
+                if (penTest || devices != null) {
                     check(session.togglePenTarget())
                     pump(2200)
                     val log = File(dir, "estoile-target.log")
                     val logical = if (scaleTest) 1536 else 1920
                     check("configured ${logical}x${logical*5/8}" in log.readText()) { log.readText().takeLast(500) }
-                    PenInput(session::writePen).replay(android.graphics.Rect(0, 0, w, h), w, h)
+                    fun replay() = PenInput(session::writePen).replay(android.graphics.Rect(0, 0, w, h), w, h)
+                    if (devices != null) {
+                        session.setInputEnabled(false, false)
+                        pump(400)
+                        tap(w/2, h/2)
+                        replay()
+                        pump(400)
+                        check(log.readLines().none { it.startsWith("touch ") || it.startsWith("pen ") })
+                        session.setInputEnabled(true, true)
+                        pump(400)
+                        tap(w/2, h/2)
+                        check("touch ${logical/2} ${logical*5/16}" in log.readText()) { log.readText().takeLast(400) }
+                    }
+                    replay()
                     pump(1200)
                     check("pen out" in log.readText()) { log.readText().takeLast(500) }
+                    if (devices != null) {
+                        val first = log.readLines().first { it.matches(Regex("pen [0-9]+ 1 .*")) }.split(" ")
+                        check(first[3].toInt() == logical * 3 / 4 && first[5].toInt() > 8192) { first }
+                    }
                     capture("pen")
                     check(!session.togglePenTarget())
                     pump(1000)

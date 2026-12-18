@@ -19,7 +19,8 @@ internal class KWinSession(
     private val width: Int,
     private val preview: Boolean = false,
     private val previewScale: Int = if (preview) PlasmaProfile.previewScale(context) else 120,
-    private val tracePen: Boolean = !plasma
+    private val tracePen: Boolean = !plasma,
+    isolatedInput: Boolean = false
 ) : AutoCloseable {
     private val root = when {
         plasma -> PlasmaProfile.root(context, preview)
@@ -78,7 +79,29 @@ internal class KWinSession(
         lastConfig = modified
     }
 
+    private val inputFile = File(config.parentFile, if (isolatedInput) "estoile-input-test.json" else "estoile-input.json")
+    private var suppressTouch = false
+
+    fun inputEnabled(): BooleanArray {
+        val settings = runCatching { org.json.JSONObject(inputFile.readText()) }.getOrNull()
+        return listOf("estoile_touch", "estoile_mpencil").map { id ->
+            settings?.optJSONObject(id)?.optBoolean("enabled", true) ?: true
+        }.toBooleanArray()
+    }
+
+    // Private pipe phase 5 is a control message, independent of guest input focus.
+    fun setInputEnabled(touch: Boolean, pen: Boolean) {
+        val message = ByteBuffer.allocate(32).order(ByteOrder.LITTLE_ENDIAN)
+        message.putInt(8, 5).putFloat(12, if (touch) 1f else 0f).putFloat(16, if (pen) 1f else 0f)
+        check(samples.offer(message.array()))
+    }
+
     fun input(kind: Int, x: Int, y: Int, code: Int, time: Int) {
+        // Latch for the entire contact so that a disabled device never loses its up.
+        if (preview && kind in 0..3) {
+            if (kind == 0) suppressTouch = !inputEnabled()[0]
+            if (suppressTouch) return
+        }
         WaylandBridge.input(kind, (x / scale).toInt(), (y / scale).toInt(), code, time)
     }
 
@@ -182,6 +205,12 @@ internal class KWinSession(
             clear()
             for (entry in shell.env) put(entry.substringBefore('='), entry.substringAfter('='))
             if (preview && name == "kwin_wayland") {
+                put("ESTOILE_INPUT_FILE", "/home/celestia/.config/${inputFile.name}")
+                put("ESTOILE_LOGICAL_WIDTH", ((width * 120 + previewScale / 2) / previewScale).toString())
+                put("ESTOILE_LOGICAL_HEIGHT", ((width * 75 + previewScale / 2) / previewScale).toString())
+                val metrics = context.resources.displayMetrics
+                put("ESTOILE_MM_W", (metrics.widthPixels * 25.4 / metrics.xdpi).toString())
+                put("ESTOILE_MM_H", (metrics.heightPixels * 25.4 / metrics.ydpi).toString())
                 put("KWIN_RENDER_NODES", "/dev/kgsl-3d0")
                 put("MESA_LOADER_DRIVER_OVERRIDE", "zink")
                 put("GALLIUM_DRIVER", "zink")

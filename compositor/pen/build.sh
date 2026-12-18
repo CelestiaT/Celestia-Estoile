@@ -11,4 +11,4 @@ compile_pen() {
     compositor/pen/device.cpp "$@"
 }
 compile_pen compositor/pen/qpainter.cpp -o "$2/libestoile-pen.so"
-compile_pen -DESTOILE_KWIN68 -o "$2/libestoile-pen68.so"
+compile_pen -DESTOILE_KWIN68 -isystem "$qt/QtDBus" compositor/pen/settings.cpp -o "$2/libestoile-pen68.so"
