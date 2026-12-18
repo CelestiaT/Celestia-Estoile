@@ -9,7 +9,7 @@ object DebianRuntime {
     private const val LIB = "usr/lib/aarch64-linux-gnu"
     data class Shell(val argv: Array<String>, val cwd: String, val env: Array<String>)
 
-    private fun install(context: Context, root: File) {
+    internal fun install(context: Context, root: File) {
         val stage = File(root.parentFile, root.name + ".installing")
         // A previous interruption may have left links. Never recurse through them.
         if (stage.exists()) discard(stage)
@@ -42,7 +42,7 @@ object DebianRuntime {
         check(stage.renameTo(root)) { "无法启用 Debian 目录" }
     }
 
-    private fun discard(file: File) {
+    internal fun discard(file: File) {
         if (android.system.OsConstants.S_ISDIR(Os.lstat(file.path).st_mode)) {
             file.listFiles()?.forEach { discard(it) }
         }
@@ -51,8 +51,9 @@ object DebianRuntime {
 
     @Synchronized
     @JvmOverloads
-    fun prepare(context: Context, admin: Boolean, desktop: Boolean = false): Shell {
-        val root = if (desktop) File(context.cacheDir, "kwroot") else File(context.filesDir, "trixie")
+    fun prepare(context: Context, admin: Boolean, desktopRoot: File? = null): Shell {
+        val desktop = desktopRoot != null
+        val root = desktopRoot ?: File(context.filesDir, "trixie")
         if (!root.exists()) install(context, root)
         val home = File(if (desktop) root else context.filesDir, "home/celestia").apply { mkdirs() }
         val shm = File(root, "dev/shm").apply { mkdirs() }

@@ -34,6 +34,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         private const val TAG = "EstoileWayland"
         private val worker = Executors.newSingleThreadExecutor()
     }
+    private val quick by lazy { intent.getBooleanExtra("quick", false) }
     private val kwin by lazy { intent.getBooleanExtra("kwin", false) }
     private val zink by lazy { intent.getBooleanExtra("zink", false) }
     private val pool by lazy { intent.getBooleanExtra("pool", false) }
@@ -66,7 +67,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
             addView(Button(context).apply { text = "返回"; setOnClickListener { finish() } })
             addView(status)
         })
-        if (kwin) status.setOnLongClickListener { pen.replay(area); true }
+        if (kwin && !quick) status.setOnLongClickListener { pen.replay(area); true }
         val view = SurfaceView(this)
         view.isFocusableInTouchMode = true
         view.holder.addCallback(this)
@@ -89,7 +90,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
-        if (kwin != intent.getBooleanExtra("kwin", false) || pool != intent.getBooleanExtra("pool", false) || zink != intent.getBooleanExtra("zink", false) ||
+        if (quick != intent.getBooleanExtra("quick", false) || kwin != intent.getBooleanExtra("kwin", false) || pool != intent.getBooleanExtra("pool", false) || zink != intent.getBooleanExtra("zink", false) ||
             (!zink && !pool && dma != intent.getBooleanExtra("dma", false))) {
             setIntent(intent)
             recreate()
@@ -200,7 +201,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
     private fun session() {
         if (kwin) {
             runOnUiThread { status.text = "正在准备独立的 Debian 13 / KWin 6 会话…" }
-            KWinSession(applicationContext).use { desktop ->
+            KWinSession(applicationContext, quick).use { desktop ->
                 penSession = desktop
                 desktop.run { process, log ->
                     render(process, log, desktop)
@@ -350,7 +351,8 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                     desktop?.requestSupportInfo()
                     Log.i(TAG, "first frame dma=$dma")
                     runOnUiThread {
-                        status.text = if (kwin) "KWin 6   ·   wayland-0 → wayland-1   ·   1280 × 800   ·   QPainter   ·   长按此处回放笔迹"
+                        status.text = if (quick) "Debian 13   ·   KWin 6   ·   Qt Quick   ·   1280 × 800"
+                            else if (kwin) "KWin 6   ·   wayland-0 → wayland-1   ·   1280 × 800   ·   QPainter   ·   长按此处回放笔迹"
                             else if (zink) "Zink   /   OpenGL   ·   EGL Wayland   ·   1280 × 800   ·   DMA-BUF 复制"
                             else if (dma) "Turnip   /   linux-dmabuf v3   ·   1280 × 800   ·   三缓冲   ·   CPU 复制"
                             else "Debian 13   /   wayland-0   ·   1200 × 750   ·   触摸拖动或移动鼠标   ·   方向键微调   ·   空格居中"

@@ -1,8 +1,8 @@
 # Celestia-Estoile
 
-面向 Snapdragon 888 / Adreno 660 的横屏 Debian 13 桌面移植。当前版本 0.10.1-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制、DMA-BUF 跨进程传递、Turnip 直接渲染到 Android HardwareBuffer、Wayland 单窗口输入、linux-dmabuf 连续呈现、Zink 桌面 OpenGL 窗口和嵌套 KWin 6。Plasma Shell 尚未集成。详见 [移植计划](Celestia-Estoile-Plan.md)。
+面向 Snapdragon 888 / Adreno 660 的横屏 Debian 13 桌面移植。当前版本 0.11.0-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制、DMA-BUF 跨进程传递、Turnip 直接渲染到 Android HardwareBuffer、Wayland 单窗口输入、linux-dmabuf 连续呈现、Zink 桌面 OpenGL 窗口、嵌套 KWin 6 和 Qt Quick 中文窗口。Plasma Shell 尚未集成。详见 [移植计划](Celestia-Estoile-Plan.md)。
 
-下一阶段见 [M3 Plasma 6 桌面实施计划](Celestia-Estoile-Plan.md#15-m3-plasma-6-桌面实施计划)。
+当前进度见 [M3 Plasma 6 桌面实施计划](Celestia-Estoile-Plan.md#15-m3-plasma-6-桌面实施计划)。
 
 ## 使用终端
 
@@ -98,6 +98,32 @@ python3 tests/pen.py <设备序列号>
 
 调试版在应用私有 cache/kwin/pen.bin 保留本次会话前 4096 条映射后的样本，包括坐标、时间、压力和倾角。内层日志 estoile-target.log 最多记录 4096 条事件，含触摸、按键和悬停。两份记录下次启动测试时重置。长时间试写可能超出日志上限，请用短笔画比对。自动回归的 --kwin 选项会另外执行回放与 ADB 触控笔拖动。
 
+## M3a · Qt Quick 天光
+
+在 DBY2-W00 上点「Qt Quick · 天光」。应用在独立的 Debian 13 测试目录中启动 D-Bus、KWin 和 Debian 的 qml-qt6，加载 [Sky.qml](desktop/Sky.qml)。点击左下按钮切换星夜与晴昼。图标来自 KDE Breeze，中文使用文泉驿微米黑。能切换画面说明 Qt 收到了输入，截图和应用私有 cache/quick/estoile-quick.log 可交叉验证。按 Home 再打开应用应保留场景，按返回退出后重开应回到星夜。
+
+构建调试 APK 后，首次使用或镜像摘要变化时执行以下命令。导入通过调试应用的 run-as，设备端不需要联网。自动测试会重启本应用，先保存正在编辑的内容。
+
+```sh
+serial=替换为设备序列号
+adb -s "$serial" install -r app/build/outputs/apk/debug/app-debug.apk
+tools/install-quick.sh "$serial"
+python3 tests/quick.py "$serial"
+```
+
+- Gradle 使用 [quick.lock](desktop/quick.lock) 和 [quick.py](tools/quick.py) 生成 app/build/images/quick.zip，签名 APK 包含对应的 SHA256 和解包大小。首次安装先校验，再把基础层、KWin 和扩展解包至 files/m3/.stage，完成后改名为 files/m3/v1-摘要前16位。不同摘要的测试目录各自保留，更新会额外占用空间。
+- 缺失或不匹配时重新导入同一构建的扩展。使用当前 APK 的「KWin 6 · 嵌套桌面测试」可直接回到准星。需要回到旧版 Qt 场景时，用对应源码和同一签名构建更高 versionCode 的调试 APK，配套导入该版镜像。不要卸载或清除应用数据。
+- 测试目录单独使用自己的 HOME，既有 files/trixie、files/home/celestia 和 cache/kwroot 不参与安装。这里只部署 Qt 与 KWin 的运行文件，未将其登记到基础层的 dpkg 数据库。请继续在原有 APT 维护终端管理软件。
+- 测试窗口显式使用 Qt Quick 软件后端，内层提交 wl_shm。Qt 日志可能出现 wayland-egl 集成插件缺失的提示。当前测试不涵盖 Qt 的 GPU 加速或完整 Plasma 会话。
+
+在宿主构建后可运行以下离线检查，验证基础层并估算后续桌面镜像大小。
+
+```sh
+QEMU_AARCH64="$PWD/build/usr/bin/qemu-aarch64" tools/desktop-check.sh
+```
+
+该脚本在临时目录展开基础层，通过镜像内的 Debian 密钥环验证本地 trixie InRelease 和 arm64 索引摘要。运行 dpkg 审计、APT 依赖检查和无推荐包的模拟安装。输出 build/plasma-apt.txt 与 build/plasma-packages.txt，后者每行依次为包名、SHA256、仓库路径和版本。仅使用主仓库本地快照，结果用于容量和依赖分析，不含后续安全更新，也未执行桌面包的维护脚本。
+
 ## 在 x86-64 Linux 上构建
 
 已使用 Fedora 44、JDK 25、Gradle 9.1.0、AGP 9.0.1、Android SDK 36 和 Build Tools 36.0.0。需要 Python 3、wayland-scanner、glslc、skopeo、curl、gpgv、GNU tar、xz、binutils、Debian archive keyring 以及交叉编译器的宿主动态库依赖。设置 ANDROID_HOME。若密钥环不在 /usr/share/keyrings 下，设置 DEBIAN_KEYRING 指向可信 Debian archive keyring。
@@ -134,6 +160,10 @@ QEMU_AARCH64="$PWD/build/usr/bin/qemu-aarch64" tools/verify.sh
 - Gradle Wrapper 沿用 Celestia-Slate 的 9.1.0 配置。Debian 二进制来自官方 trixie 主仓库。调试包用于本地验证，公开分发前还需整理对应源码与各包授权。
 
 ## DBY2-W00 真机验证记录
+
+### 0.11.0-dev
+
+2026-12-18，调试 APK SHA256 为 `d4126d53bf58878df3c8b0085faeec0789e7dc3293fd34dd5b3908bb10f427d0`。Qt 扩展 SHA256 为 `840f44df3094cf81ef25b9030a41501246b716ff3db3c74567b06f8d4b7284cc`。扩展共 138 个文件，压缩后 4,489,767 字节，解包后 13,737,806 字节，另需基础环境和 KWin 的空间。真机测试检查 Qt Wayland 首帧、Breeze SVG、昼夜切换、后台恢复、模拟鼠标、退出和重开。截图由测试保存到 build/quick-night.png 和 build/quick-day.png。
 
 ### 0.10.1-dev
 

@@ -42,6 +42,20 @@ with zipfile.ZipFile(sys.argv[1]) as apk:
             elf = f.read(20)
         assert elf[:6] == b'\x7fELF\x02\x01' and int.from_bytes(elf[18:20], 'little') == 183, name
     assert 'licenses/mesa-libgallium/copyright' in gl.namelist()
+    import hashlib
+    from pathlib import Path
+    image = Path("app/build/images/quick.zip")
+    digest, size = apk.read("assets/quick.sha256").decode().split()
+    assert hashlib.sha256(image.read_bytes()).hexdigest() == digest
+    assert "assets/quick.zip" not in apk.namelist()
+    with zipfile.ZipFile(image) as quick:
+        assert sum(f.file_size for f in quick.infolist()) == int(size)
+        assert {"usr/bin/estoile-quick", "usr/share/estoile/Sky.qml", "usr/share/estoile/packages.lock"} <= set(quick.namelist())
+        for name in quick.namelist():
+            assert name.startswith("usr/") and ".." not in name.split("/")
+            if name.endswith(".so") or name.startswith("usr/bin/"):
+                assert quick.read(name)[18:20] == b"\xb7\x00"
+    print("Qt Quick extension passed")
     desktop = zipfile.ZipFile(io.BytesIO(apk.read('assets/kwin.zip')))
     assert {'etc/estoile-session.conf', 'etc/fonts/fonts.conf', 'usr/share/X11/xkb/rules/evdev'} <= set(desktop.namelist())
     for path in ('usr/bin/dbus-daemon', 'usr/bin/dbus-send', 'usr/bin/kwin_wayland',
@@ -50,7 +64,7 @@ with zipfile.ZipFile(sys.argv[1]) as apk:
             elf = f.read(20)
         assert elf[:6] == b"\x7fELF\x02\x01" and int.from_bytes(elf[18:20], "little") == 183, path
     print('KWin and session D-Bus assets passed')
-    for path in desktop.namelist() + gl.namelist() + apk.namelist() + root.namelist() + base.namelist() + gpu.namelist():
+    for path in quick.namelist() + desktop.namelist() + gl.namelist() + apk.namelist() + root.namelist() + base.namelist() + gpu.namelist():
         assert not any(s in path.lower() for s in ('proot', 'steam', 'proton', 'wine', 'qemu')), path
 PY
 bash tests/smoke.sh

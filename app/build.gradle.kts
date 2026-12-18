@@ -9,8 +9,8 @@ android {
         applicationId = "org.celestia.estoile"
         minSdk = 28
         targetSdk = 36
-        versionCode = 11
-        versionName = "0.10.1-dev"
+        versionCode = 12
+        versionName = "0.11.0-dev"
         ndk { abiFilters += "arm64-v8a" }
     }
     packaging.jniLibs {
@@ -21,6 +21,7 @@ android {
         assets.directories.add("build/runtime/assets")
         assets.directories.add("build/base")
         assets.directories.add("build/desktop")
+        assets.directories.add("build/quick-manifest")
         assets.directories.add("build/graphics")
         assets.directories.add("build/wayland/assets")
         jniLibs.directories.add("build/wayland/jniLibs")
@@ -76,3 +77,16 @@ val prepareKWin by tasks.registering(Exec::class) {
     commandLine("bash", "-c", "tools/prepare-kwin.sh && python3 tools/kwin.py")
 }
 tasks.named("preBuild") { dependsOn(prepareKWin) }
+
+val prepareQuick by tasks.registering(Exec::class) {
+    dependsOn(prepareKWin)
+    workingDir(rootDir)
+    inputs.files(rootProject.file("tools/quick.py"), rootProject.file("tools/prepare-kwin.sh"),
+        rootProject.file("desktop/quick.lock"), rootProject.file("desktop/Sky.qml"),
+        layout.buildDirectory.dir("desktop"), layout.buildDirectory.dir("graphics"),
+        layout.buildDirectory.dir("base"))
+    outputs.dir(layout.buildDirectory.dir("quick-manifest"))
+    outputs.file(layout.buildDirectory.file("images/quick.zip"))
+    commandLine("python3", "tools/quick.py")
+}
+tasks.named("preBuild") { dependsOn(prepareQuick) }

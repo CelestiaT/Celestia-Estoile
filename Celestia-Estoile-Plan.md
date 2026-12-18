@@ -190,3 +190,13 @@ M3 的首个可见成果是 1280 × 800 横屏桌面，包含壁纸、底部面�
 5. 首屏继续用 QPainter 与 Qt Quick 软件后端。记录冷启动、首屏、菜单响应、拖动帧间隔和内存。保留 Turnip、Zink 和共享显存测试作对照。对照 DroidDeck 的 KWin 补丁单独验证 KGSL、DMA-BUF v4 反馈与同步，只有确认真实渲染器、稳定呈现和负载收益后才切换默认后端。
 
 M3a 交付时先提供可复现构建命令、镜像清单、安装与回退说明、Qt 实机截图及回归结果。M3b 再请用户实际体验桌面布局、字号、触控目标大小和拖动手感。
+
+## 16. M3a 真机结果与 M3b 入口
+
+0.11.0-dev 在目标设备显示 Debian qml-qt6 加载的 Qt Quick Controls 中文窗口。测试使用独立的 files/m3 版本目录，复用基础层和 KWin 运行包，扩展由 32 个锁定包提供候选文件。平板保留开发期间两个版本及压缩包，共约 575 MiB。应用窗口使用 wayland-1、Qt Quick 软件渲染和 wl_shm，KWin 继续以 QPainter 输出到 wayland-0。构建、导入、截图、脚本和回退见 [README](README.md#m3a--qt-quick-天光)。
+
+实机抓取 Wayland 事件发现，旧版外层 wl_seat v1 无法发送指针帧结束事件，内层 Qt 收到按键后可能延至下次点击才处理。外层已支持 wl_seat v5，按客户端绑定版本发送 wl_pointer.frame。干净构建、验签、宿主检查、Debian 启动、直接与嵌套 Wayland、91 条模拟笔样本比对、Qt 触摸与模拟鼠标切换、后台恢复、退出清理和重开均通过。实物键鼠仍待测。
+
+宿主临时 Debian 基础层通过 dpkg --audit 和 apt-get check。tools/desktop-check.sh 用基础层内的 ARM64 APT 对签名索引进行离线模拟，未配置完整 Plasma 系统。此快照下首屏方案新增 710 个包，下载 333.9 MiB，包声明安装量 1301.5 MiB，尚未计入基础层、缓存、脚本生成文件和升级暂存。M3a 的运行文件扩展不应作为完整系统的 dpkg 数据库使用。
+
+M3b 首先根据 build/plasma-packages.txt 在独立构建目录配置 ARM64 桌面，保留真实软件包状态。重点检查 systemd-sysv、D-Bus、udev、XWayland 与桌面维护脚本，区分包依赖与实际运行服务，避免在 Android 会话中启动系统 init 或重复启动 KWin。完成包配置后重新执行审计，检查 Qt/KWin 私有 ABI、D-Bus 服务激活和 KService 菜单缓存。随后验证 plasmashell、面板、应用菜单及从菜单启动天光。当前尚无 Plasma 首屏或 GPU 桌面性能结论。

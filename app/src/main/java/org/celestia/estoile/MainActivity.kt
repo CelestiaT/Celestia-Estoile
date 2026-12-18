@@ -91,6 +91,14 @@ class MainActivity : Activity() {
                     .putExtra("kwin", true).addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
             }
         })
+        panel.addView(Button(this).apply {
+            text = "Qt Quick · 天光"
+            setOnClickListener {
+                startActivity(android.content.Intent(this@MainActivity, WaylandActivity::class.java)
+                    .putExtra("kwin", true).putExtra("quick", true)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            }
+        })
         val log = label("",14f)
         val preview = ImageView(this).apply {
             visibility = View.GONE

@@ -6,16 +6,16 @@ import android.system.Os
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
-import java.util.zip.ZipInputStream
 
 /** Test-only Debian tree. Start each child separately so the Android worker owns its lifetime. */
-internal class KWinSession(private val context: Context) : AutoCloseable {
-    private val root = File(context.cacheDir, "kwroot")
-    private val logs = File(context.cacheDir, "kwin").apply { mkdirs() }
+internal class KWinSession(private val context: Context, private val quick: Boolean) : AutoCloseable {
+    private val root = if (quick) QuickImage.prepare(context) else File(context.cacheDir, "kwroot")
+    private val clientName = if (quick) "estoile-quick" else "estoile-target"
+    private val logs = File(context.cacheDir, if (quick) "quick" else "kwin").apply { mkdirs() }
     private val run = File(root, "run/estoile")
     private val lib = File(root, "usr/lib/aarch64-linux-gnu")
     private val graphics by lazy { ZinkProbe.libraries(context) }
-    private val shell by lazy { DebianRuntime.prepare(context, false, desktop = true) }
+    private val shell by lazy { DebianRuntime.prepare(context, false, desktopRoot = root) }
     private val children = mutableListOf<Process>()
     // A stalled KWin reader must never block the outer Wayland dispatch loop.
     private val samples = java.util.concurrent.ArrayBlockingQueue<ByteArray>(1024)
@@ -51,29 +51,22 @@ internal class KWinSession(private val context: Context) : AutoCloseable {
     private var bus: Process? = null
 
     private fun prepare() {
-        for (name in listOf("estoile-target", "kwin_wayland", "dbus-send", "dbus-daemon", "support"))
+        for (name in listOf(clientName, "kwin_wayland", "dbus-send", "dbus-daemon", "support"))
             File(logs, "$name.log").writeText("")
         shell // Install the separate base before unpacking KWin.
         val stamp = File(root, ".kwin-version")
         val apk = context.applicationInfo.sourceDir
-        if (!stamp.isFile || stamp.readText() != apk) {
-            ZipInputStream(context.assets.open("kwin.zip").buffered()).use { zip ->
-                while (true) {
-                    val entry = zip.nextEntry ?: break
-                    val file = File(root, entry.name)
-                    require(file.canonicalFile.startsWith(root.canonicalFile))
-                    file.parentFile!!.mkdirs()
-                    file.outputStream().buffered().use { zip.copyTo(it) }
-                    if (entry.name.startsWith("usr/bin/")) check(file.setExecutable(true, true))
-                }
-            }
+        if (!quick && (!stamp.isFile || stamp.readText() != apk)) {
+            QuickImage.unpack(root, context.assets.open("kwin.zip"))
             stamp.writeText(apk)
         }
         val module = File(lib, "libestoile-pen.so")
         context.assets.open("wayland/libestoile-pen.so").use { src -> module.outputStream().use { src.copyTo(it) } }
-        val client = File(root, "usr/bin/estoile-target")
-        context.assets.open("wayland/target").use { src -> client.outputStream().use { src.copyTo(it) } }
-        check(client.setExecutable(true, true))
+        if (!quick) {
+            val client = File(root, "usr/bin/estoile-target")
+            context.assets.open("wayland/target").use { src -> client.outputStream().use { src.copyTo(it) } }
+            check(client.setExecutable(true, true))
+        }
         val id = File(root, "etc/machine-id")
         if (!id.exists() || id.length() < 32) id.writeText(UUID.randomUUID().toString().replace("-", "") + "\n")
         run.mkdirs()
@@ -104,7 +97,16 @@ internal class KWinSession(private val context: Context) : AutoCloseable {
             put("KWIN_USE_OVERLAYS","0")
             put("KWIN_FORCE_SW_CURSOR","1")
             put("QT_QUICK_BACKEND","software")
-            put("WAYLAND_DISPLAY", if (name == "estoile-target") "wayland-1" else "wayland-0")
+            put("WAYLAND_DISPLAY", if (name == clientName) "wayland-1" else "wayland-0")
+            if (name == "estoile-quick") {
+                val qt = "/usr/lib/aarch64-linux-gnu/qt6"
+                put("QT_QPA_PLATFORM", "wayland")
+                put("QT_WAYLAND_DISABLE_HW_INTEGRATION", "1")
+                put("QT_PLUGIN_PATH", "$qt/plugins")
+                put("QML_IMPORT_PATH", "$qt/qml")
+                put("QT_QUICK_CONTROLS_STYLE", "Basic")
+                put("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1")
+            }
             if (name == "estoile-target") put("ESTOILE_NESTED","1")
         }
         return pb.start().also {
@@ -150,8 +152,10 @@ internal class KWinSession(private val context: Context) : AutoCloseable {
     fun tick() {
         penError?.let { throw it }
         check(bus?.isAlive == true) { "D-Bus 已退出" }
-        if (inner == null && File(run,"wayland-1").exists()) inner = launch("estoile-target")
-        check(inner?.isAlive != false) { "内层客户端退出 · " + File(logs,"estoile-target.log").readText().takeLast(120) }
+        if (inner == null && File(run,"wayland-1").exists()) {
+            inner = if (quick) launch(clientName, "/usr/share/estoile/Sky.qml") else launch(clientName)
+        }
+        check(inner?.isAlive != false) { "内层客户端退出 · " + File(logs,"$clientName.log").readText().takeLast(120) }
     }
 
     override fun close() {

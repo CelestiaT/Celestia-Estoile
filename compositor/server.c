@@ -85,6 +85,11 @@ static void frame(ARGS, uint32_t id) {
 }
 static uint32_t next_serial(void) { return wl_display_next_serial(display); }
 
+// Nested KWin forwards the host pointer frame to tablet/Qt clients.
+static void pointer_frame(void) {
+    if (wl_resource_get_version(pointer) >= WL_POINTER_FRAME_SINCE_VERSION)
+        wl_pointer_send_frame(pointer);
+}
 static void commit(ARGS) {
     if (resource == cursor) return;
     struct wl_array empty = {0};
@@ -143,7 +148,10 @@ static void commit(ARGS) {
             dirty = 1;
         }
         if (!focused) {
-            if (pointer) wl_pointer_send_enter(pointer, next_serial(), surface, 0, 0);
+            if (pointer) {
+                wl_pointer_send_enter(pointer, next_serial(), surface, 0, 0);
+                pointer_frame();
+            }
             if (keyboard) wl_keyboard_send_enter(keyboard, next_serial(), surface, &empty);
             focused = 1;
         }
@@ -191,31 +199,36 @@ static void role(ARGS, uint32_t id, Resource *r) {
 }
 static const struct xdg_wm_base_interface wm_ops = {.destroy=destroy, .get_xdg_surface=role};
 static void set_cursor(ARGS, uint32_t s, Resource *r, int32_t x, int32_t y) {}
-static const struct wl_pointer_interface pointer_ops = {.set_cursor=set_cursor};
+static const struct wl_pointer_interface pointer_ops = {.set_cursor=set_cursor, .release=destroy};
+static const struct wl_touch_interface touch_ops = {.release=destroy};
+static const struct wl_keyboard_interface keyboard_ops = {.release=destroy};
 static void get_pointer(ARGS, uint32_t id) {
-    create(client, id, &wl_pointer_interface, &pointer_ops, &pointer);
+    make_version(client, id, &wl_pointer_interface, &pointer_ops, &pointer, wl_resource_get_version(resource));
 }
 static void get_touch(ARGS, uint32_t id) {
-    create(client, id, &wl_touch_interface, NULL, &touch);
+    make_version(client, id, &wl_touch_interface, &touch_ops, &touch, wl_resource_get_version(resource));
 }
 static void get_keyboard(ARGS, uint32_t id) {
-    if (create(client, id, &wl_keyboard_interface, NULL, &keyboard))
+    if (make_version(client, id, &wl_keyboard_interface, &keyboard_ops, &keyboard, wl_resource_get_version(resource))) {
         wl_keyboard_send_keymap(keyboard, WL_KEYBOARD_KEYMAP_FORMAT_NO_KEYMAP, keyfd, 0);
+        if (wl_resource_get_version(keyboard) >= 4) wl_keyboard_send_repeat_info(keyboard, 0, 0);
+    }
 }
 static const struct wl_seat_interface seat_ops = {
-    .get_pointer=get_pointer, .get_touch=get_touch, .get_keyboard=get_keyboard
+    .get_pointer=get_pointer, .get_touch=get_touch, .get_keyboard=get_keyboard, .release=destroy
 };
 static void bind_global(struct wl_client *client, void *data, uint32_t version, uint32_t id) {
     if (!owner) owner = client;
     if (data == &wl_seat_interface) {
-        Resource *seat = create(client, id, data, &seat_ops, NULL);
+        Resource *seat = make_version(client, id, data, &seat_ops, NULL, version);
+        if (seat && version >= 2) wl_seat_send_name(seat, "estoile");
         if (seat) wl_seat_send_capabilities(seat, WL_SEAT_CAPABILITY_POINTER |
             WL_SEAT_CAPABILITY_KEYBOARD | WL_SEAT_CAPABILITY_TOUCH);
     } else make_version(client, id, data, data == &wl_compositor_interface ?
                   (const void *)&compositor_ops : (const void *)&wm_ops, NULL, version);
 }
 static int publish(const struct wl_interface *type) {
-    return wl_global_create(display, type, type == &wl_compositor_interface ? 4 : 1, (void *)type, bind_global) != NULL;
+    return wl_global_create(display, type, type == &wl_compositor_interface ? 4 : type == &wl_seat_interface ? 5 : 1, (void *)type, bind_global) != NULL;
 }
 JNI(close)(JNIEnv *e, jobject self) {
     if (display) {
@@ -269,7 +282,11 @@ JNI(input)(JNIEnv *e, jobject self, jint kind, jint x, jint y, jint code, jint t
     }
     if (pointer && kind >= 4 && kind <= 6) {
         wl_pointer_send_motion(pointer, time, fx, fy);
-        if (kind != 4) wl_pointer_send_button(pointer, next_serial(), time, code, kind == 5);
+        pointer_frame();
+        if (kind != 4) {
+            wl_pointer_send_button(pointer, next_serial(), time, code, kind == 5);
+            pointer_frame();
+        }
     }
     if (keyboard && (kind == 7 || kind == 8))
         wl_keyboard_send_key(keyboard, next_serial(), time, code, kind == 7);
