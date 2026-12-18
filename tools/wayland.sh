@@ -23,7 +23,11 @@ guest-gcc "${common[@]}" -O3 -ffreestanding -fPIC -shared -ffixed-x18 -fno-stack
     -Wl,-z,defs,--allow-shlib-undefined,-z,noexecstack,-z,max-page-size=16384,-soname,libestoilewayland.so \
     -Icompositor/android -I"$jdk/include" -I"$jdk/include/linux" compositor/server.c compositor/dmabuf.c compositor/protocol/linux-dmabuf-v1-protocol.c "$stubs/libc.so" \
     -Lapp/src/main/jniLibs/arm64-v8a -lwayland-server "$stubs/libjnigraphics.so" -o "$jni/libestoilewayland.so"
-guest-gcc "${common[@]}" -I"$1/usr/include" compositor/client.c -L"$lib" -Wl,-rpath-link,"$lib" -lwayland-client -o "$assets/target"
+xml=$1/usr/share/wayland-protocols/stable/tablet/tablet-v2.xml
+wayland-scanner client-header "$xml" "$1/usr/include/tablet-client.h"
+wayland-scanner private-code "$xml" "$1/tablet.c"
+bash compositor/pen/build.sh "$1" "$assets"
+guest-gcc "${common[@]}" -I"$1/usr/include" compositor/client.c "$1/tablet.c" -L"$lib" -Wl,-rpath-link,"$lib" -lwayland-client -lm -o "$assets/target"
 cp -L "$lib/libwayland-client.so.0" "$lib/libffi.so.8" "$assets/"
 cp compositor/NOTICE-* "$assets/"
 

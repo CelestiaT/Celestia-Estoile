@@ -1,0 +1,46 @@
+"""Compare the Android trace against the actual tablet-v2 events on wayland-1."""
+import struct
+import subprocess
+import sys
+
+def compare(serial, replay=False):
+    def read(name):
+        return subprocess.check_output(['adb', '-s', serial, 'exec-out', 'run-as',
+                                        'org.celestia.estoile', 'cat', 'cache/kwin/'+name], timeout=10)
+
+    raw = list(struct.iter_unpack('<qifffff', read('pen.bin')))
+    log = read('estoile-target.log').decode().splitlines()
+    assert 'tablet tool ready' in log and 'tablet ready' in log, log[-10:]
+    events = [list(map(int, line.split()[1:])) for line in log if line.startswith('pen ') and line[4].isdigit()]
+    # KWin emits a proximity frame before contact and a final axis event before tip-up.
+    contacts = [s for s in raw if s[1] in (1, 2, 3)]
+    frames = [f for f in events if f[1]]
+    # Each log has a separate cap. Never report a complete pass on truncated data.
+    truncated = len(raw) == 4096 or len(log) >= 4097
+    assert contacts and frames
+    if truncated and not replay:
+        print(f'Truncated trace: {len(contacts)} source / {len(frames)} client samples. Checking common prefix only.')
+    else:
+        assert len(contacts) == len(frames), (len(contacts), len(frames))
+    for src, dst in zip(contacts, frames):
+        ms, phase, x, y, p, tx, ty = src
+        t, _, u, v, pressure, a, b = dst
+        assert ms & 0xffffffff == t, (src, dst)
+        assert abs(x-u) <= 1 and abs(y-v) <= 1, (src, dst)
+        assert abs(p*65535-pressure) <= 1, (src, dst)
+        assert abs(tx-a) <= 1 and abs(ty-b) <= 1, (src, dst)
+    if not truncated or replay:
+        assert contacts[-1][1] == 3 and events[-1][1] == 0 and 'pen out' in log
+    if replay:
+        assert len(contacts) >= 9
+        for i, (_, _, x, y, p, tx, ty) in enumerate(frames[:8]):
+            assert (x, y, p) == (320+80*i, 400, (i+1)*65535//8)
+            assert (tx, ty) == ((10+5*i, 0) if i < 4 else (0, -10-5*i))
+        assert frames[8][2:5] == [960, 400, 0]
+    frames = frames[:len(contacts)]
+    print(f'tablet-v2: {len(frames)} matched, {len(set(f[4] for f in frames))} pressure values, '
+          f'pressure max {max(f[4] for f in frames)}, '
+          f'|tilt| max X/Y {max(abs(f[5]) for f in frames)}/{max(abs(f[6]) for f in frames)}')
+
+if __name__ == '__main__':
+    compare(sys.argv[1])

@@ -41,6 +41,8 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
     private val W get() = if (dma || kwin) 1280 else 1200
     private val H get() = if (dma || kwin) 800 else 750
     private val queue = ConcurrentLinkedQueue<() -> Unit>()
+    private var penSession: KWinSession? = null // Worker only.
+    private val pen = PenInput { bytes -> queue.add { penSession?.writePen(bytes) } }
     private val lock = Any()
     private var output: SurfaceHolder? = null
     private var area = Rect()
@@ -64,6 +66,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
             addView(Button(context).apply { text = "返回"; setOnClickListener { finish() } })
             addView(status)
         })
+        if (kwin) status.setOnLongClickListener { pen.replay(area); true }
         val view = SurfaceView(this)
         view.isFocusableInTouchMode = true
         view.holder.addCallback(this)
@@ -122,6 +125,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun onPause() {
+        pen.leave()
         if (finger >= 0) send(3, 0, 0)
         if (button != 0) send(6, lastX, lastY, button)
         finger = -1
@@ -132,6 +136,15 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
     private fun handle(e: MotionEvent): Boolean {
         if (area.isEmpty) return true
         val action = e.actionMasked
+        if (kwin) {
+            val index = if (action == MotionEvent.ACTION_MOVE)
+                (0 until e.pointerCount).firstOrNull { e.getToolType(it) == MotionEvent.TOOL_TYPE_STYLUS }
+            else e.actionIndex.takeIf { e.getToolType(it) == MotionEvent.TOOL_TYPE_STYLUS }
+            if (index != null) {
+                pen.handle(e, index, area)
+                return true
+            }
+        }
         val i = if (action == MotionEvent.ACTION_MOVE && finger >= 0)
             e.findPointerIndex(finger) else e.actionIndex
         if (i < 0) return true
@@ -188,6 +201,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         if (kwin) {
             runOnUiThread { status.text = "正在准备独立的 Debian 13 / KWin 6 会话…" }
             KWinSession(applicationContext).use { desktop ->
+                penSession = desktop
                 desktop.run { process, log ->
                     render(process, log, desktop)
                 }
@@ -336,7 +350,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                     desktop?.requestSupportInfo()
                     Log.i(TAG, "first frame dma=$dma")
                     runOnUiThread {
-                        status.text = if (kwin) "KWin 6   ·   wayland-0 → wayland-1   ·   1280 × 800   ·   QPainter"
+                        status.text = if (kwin) "KWin 6   ·   wayland-0 → wayland-1   ·   1280 × 800   ·   QPainter   ·   长按此处回放笔迹"
                             else if (zink) "Zink   /   OpenGL   ·   EGL Wayland   ·   1280 × 800   ·   DMA-BUF 复制"
                             else if (dma) "Turnip   /   linux-dmabuf v3   ·   1280 × 800   ·   三缓冲   ·   CPU 复制"
                             else "Debian 13   /   wayland-0   ·   1200 × 750   ·   触摸拖动或移动鼠标   ·   方向键微调   ·   空格居中"

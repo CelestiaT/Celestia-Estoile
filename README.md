@@ -1,6 +1,6 @@
 # Celestia-Estoile
 
-面向 Snapdragon 888 / Adreno 660 的横屏 Debian 13 桌面移植。当前版本 0.9.0-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制、DMA-BUF 跨进程传递、Turnip 直接渲染到 Android HardwareBuffer、Wayland 单窗口输入、linux-dmabuf 连续呈现、Zink 桌面 OpenGL 窗口和嵌套 KWin 6。Plasma Shell 尚未集成。详见 [移植计划](Celestia-Estoile-Plan.md)。
+面向 Snapdragon 888 / Adreno 660 的横屏 Debian 13 桌面移植。当前版本 0.10.0-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制、DMA-BUF 跨进程传递、Turnip 直接渲染到 Android HardwareBuffer、Wayland 单窗口输入、linux-dmabuf 连续呈现、Zink 桌面 OpenGL 窗口和嵌套 KWin 6。Plasma Shell 尚未集成。详见 [移植计划](Celestia-Estoile-Plan.md)。
 
 ## 使用终端
 
@@ -84,9 +84,21 @@ python3 tests/present.py "$ANDROID_SERIAL" --zink
 python3 tests/wayland.py <设备序列号> --kwin --bench
 ```
 
+### M-Pencil 与 tablet-v2
+
+在嵌套 KWin 窗口中从轻到重试写，橙色圆环随内层客户端收到的压力增大，蓝点偏移显示倾角分量。长按上方状态文字可回放含历史样本的合成笔迹。触摸、鼠标和直接 Wayland 窗口仍可独立测试。两个窗口均对准星圆环做了抗锯齿处理。
+
+实笔比对请重新进入 KWin 测试，短暂试写后抬笔，保持窗口打开。以下命令仅读取该次会话的数据，不注入输入。
+
+```sh
+python3 tests/pen.py <设备序列号>
+```
+
+调试版在应用私有 cache/kwin/pen.bin 保留本次会话前 4096 条映射后的样本，包括坐标、时间、压力和倾角。内层日志 estoile-target.log 最多记录 4096 条事件，含触摸、按键和悬停。两份记录下次启动测试时重置。长时间试写可能超出日志上限，请用短笔画比对。自动回归的 --kwin 选项会另外执行回放与 ADB 触控笔拖动。
+
 ## 在 x86-64 Linux 上构建
 
-已使用 Fedora 44、JDK 25、Gradle 9.1.0、AGP 9.0.1、Android SDK 36 和 Build Tools 36.0.0。需要 Python 3、glslc、skopeo、curl、gpgv、GNU tar、xz、binutils、Debian archive keyring 以及交叉编译器的宿主动态库依赖。设置 ANDROID_HOME。若密钥环不在 /usr/share/keyrings 下，设置 DEBIAN_KEYRING 指向可信 Debian archive keyring。
+已使用 Fedora 44、JDK 25、Gradle 9.1.0、AGP 9.0.1、Android SDK 36 和 Build Tools 36.0.0。需要 Python 3、wayland-scanner、glslc、skopeo、curl、gpgv、GNU tar、xz、binutils、Debian archive keyring 以及交叉编译器的宿主动态库依赖。设置 ANDROID_HOME。若密钥环不在 /usr/share/keyrings 下，设置 DEBIAN_KEYRING 指向可信 Debian archive keyring。
 
 ```sh
 python3 tools/fetch.py
@@ -94,6 +106,7 @@ tools/prepare-base.sh
 tools/prepare-gpu.sh
 tools/prepare-zink.sh
 tools/prepare-kwin.sh
+tools/prepare-kwin.sh desktop/pen.lock
 ./gradlew :app:assembleDebug
 ```
 
@@ -119,6 +132,10 @@ QEMU_AARCH64="$PWD/build/usr/bin/qemu-aarch64" tools/verify.sh
 - Gradle Wrapper 沿用 Celestia-Slate 的 9.1.0 配置。Debian 二进制来自官方 trixie 主仓库。调试包用于本地验证，公开分发前还需整理对应源码与各包授权。
 
 ## DBY2-W00 真机验证记录
+
+### 0.10.0-dev
+
+2026-12-18，调试 APK SHA256 为 `762c1d025bce00a443837f1f68d80cd3b90ce7a25b37f769ac9ff276463edf7f`。干净构建、验签、宿主测试与两条 Wayland 输入、恢复和重开路径通过。直接窗口三轮为 117.8、120.1、120.1 FPS，嵌套 KWin 为 60.0、60.0、59.5 FPS。合成回放和 ADB 触控笔合计 91 条接触及抬笔位置样本逐条匹配。回放覆盖历史批次、两个倾角轴和 8 档压力。实笔约 11.4 秒的共同记录中，4007 条接触与抬笔位置样本逐条匹配。压力出现 2183 个不同值，峰值 44743/65535，X 倾角 −43°～41°，Y 倾角 −44°～62°。独立日志均达到容量上限，无法评估截断后的丢样或整段丢样率。这些值描述本次试写，不能推断设备的完整压力范围。Krita 验收待完成。
 
 ### 0.9.0-dev
 

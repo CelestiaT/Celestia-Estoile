@@ -1,5 +1,6 @@
 // Debian arm64 xdg-shell test pattern. Repaint only on input or configure.
 #include <stdio.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -15,9 +16,18 @@ static struct wl_surface *surface;
 struct slot { struct wl_buffer *buffer; uint32_t *pixels; int busy; };
 static struct slot slots[2];
 static uint32_t *background;
-static int w, h, x, y, dirty, pressed;
+static int w, h, x, y, dirty, pressed, pressure, tilt_x, tilt_y;
 static unsigned events;
 #define trace(...) do { if (events < 4096) { events++; printf(__VA_ARGS__); } } while (0)
+
+// One pixel of coverage around each circular edge.
+static uint32_t blend(uint32_t bg, uint32_t fg, float coverage) {
+    if (coverage <= 0) return bg;
+    if (coverage >= 1) return fg;
+    uint32_t a = (uint32_t)(coverage*256), b = 256-a;
+    return 0xff000000u | ((((bg&0xff00ff)*b + (fg&0xff00ff)*a)>>8)&0xff00ff)
+                       | ((((bg&0xff00)*b + (fg&0xff00)*a)>>8)&0xff00);
+}
 
 static void redraw(void) {
     dirty = 1;
@@ -36,16 +46,24 @@ static void redraw(void) {
         if (abs(j-y) <= 1)
             for (int i = 0; i < w; i++) pixels[j*w+i] = 0xff33868e;
     }
+    float radius = 46.5f + pressure * (48.f/65535.f);
     for (int j = y-112; j <= y+112; j++) {
         if (j < 0 || j >= h) continue;
         for (int i = x-112; i <= x+112; i++) {
             if (i < 0 || i >= w) continue;
             int dx = i-x, dy = j-y, r = dx*dx + dy*dy;
             uint32_t c = pixels[j*w+i];
-            if (r > 110*110 && r < 112*112) c = 0xff41657f;
+            if (r > 113*113) continue;
+            float dist = sqrtf((float)r);
+            c = blend(c, 0xff41657f, 1.5f - fabsf(dist - 111.f));
             if (abs(dx) <= 1 || abs(dy) <= 1) c = 0xff33868e;
-            if ((r > 44*44 && r < 49*49) || r < 12*12) c = accent;
-            if (r < 4*4) c = 0xffffffff;
+            c = blend(c, accent, 3.f - fabsf(dist - radius));
+            c = blend(c, accent, 12.5f - dist);
+            c = blend(c, 0xffffffff, 4.5f - dist);
+            if (pressure && (tilt_x || tilt_y)) {
+                int tx = dx-tilt_x, ty = dy-tilt_y;
+                c = blend(c, 0xff58c8ff, 4.5f - sqrtf((float)(tx*tx+ty*ty)));
+            }
             pixels[j*w+i] = c;
         }
     }
@@ -157,12 +175,17 @@ static void capabilities(EVENT(wl_seat), uint32_t caps) {
     if (caps & WL_SEAT_CAPABILITY_KEYBOARD) wl_keyboard_add_listener(wl_seat_get_keyboard(object), &keys, NULL);
 }
 static const struct wl_seat_listener seat = {.capabilities=capabilities};
+#include "pen/client.h"
 #define BIND(type) wl_registry_bind(object, name, &type##_interface, 1)
 static void global(EVENT(wl_registry), uint32_t name, const char *type, uint32_t version) {
     if (!strcmp(type, "wl_compositor")) compositor = BIND(wl_compositor);
     if (!strcmp(type, "wl_shm")) shm = BIND(wl_shm);
     if (!strcmp(type, "xdg_wm_base")) wm = BIND(xdg_wm_base);
-    if (!strcmp(type, "wl_seat")) wl_seat_add_listener(BIND(wl_seat), &seat, NULL);
+    if (!strcmp(type, "wl_seat")) {
+        inner_seat = BIND(wl_seat);
+        wl_seat_add_listener(inner_seat, &seat, NULL);
+    }
+    if (!strcmp(type, "zwp_tablet_manager_v2")) manager = BIND(zwp_tablet_manager_v2);
 }
 static const struct wl_registry_listener globals = {.global=global};
 
@@ -180,6 +203,10 @@ int main(void) {
     xdg_toplevel_add_listener(window, &windows, NULL);
     xdg_toplevel_set_title(window, "Celestia-Estoile");
     if (getenv("ESTOILE_NESTED")) {
+        if (manager && inner_seat) {
+            struct zwp_tablet_seat_v2 *ts = zwp_tablet_manager_v2_get_tablet_seat(manager, inner_seat);
+            zwp_tablet_seat_v2_add_listener(ts, &tablet_seat_ops, NULL);
+        }
         w = 1280; h = 800;
         xdg_toplevel_set_fullscreen(window,NULL);
     }

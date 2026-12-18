@@ -9,8 +9,8 @@ android {
         applicationId = "org.celestia.estoile"
         minSdk = 28
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.9.0-dev"
+        versionCode = 10
+        versionName = "0.10.0-dev"
         ndk { abiFilters += "arm64-v8a" }
     }
     packaging.jniLibs {
@@ -56,6 +56,7 @@ val prepareGpu by tasks.registering(Exec::class) {
     workingDir(rootDir)
     inputs.files(rootProject.fileTree("graphics"), rootProject.file("tools/gpu.sh"),
         rootProject.file("tools/prepare-zink.sh"), rootProject.file("tools/zink.sh"),
+        rootProject.file("desktop/pen.lock"), rootProject.file("tools/prepare-kwin.sh"),
         rootProject.fileTree("compositor"), rootProject.file("tools/wayland.sh"), fileTree("src/main/jniLibs"),
         rootProject.file("tools/prepare-gpu.sh"), rootProject.file("tools/runtime.sh"),
         rootProject.file("build/debian/packages.sha256"))

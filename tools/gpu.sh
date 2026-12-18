@@ -2,11 +2,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tools/prepare-gpu.sh
+tools/prepare-kwin.sh desktop/pen.lock
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 while read -r pkg digest path; do
     ar p "build/gpu/$pkg.deb" data.tar.xz | tar -xJ -C "$tmp" --no-same-owner
 done < graphics/debian.lock
+while read -r package _; do
+    ar p "build/kwin/$package.deb" data.tar.xz | tar -xJ -C "$tmp" --no-same-owner
+done < desktop/pen.lock
 glslc -mfmt=c graphics/fullscreen.vert -o "$tmp/vertex.inc"
 glslc -mfmt=c graphics/tiles.frag -o "$tmp/fragment.inc"
 export PATH=$PWD/build/cross/usr/bin:$PATH LD_LIBRARY_PATH=$PWD/build/cross/usr/lib/x86_64-linux-gnu

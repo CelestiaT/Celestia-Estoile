@@ -140,3 +140,14 @@ M2c-5 先准备隔离的 Debian KWin Wayland 运行依赖和会话 D-Bus。用�
 - 当前 KWin 嵌套后端需要 linux-dmabuf v4 的反馈和可用的图形设备，外层仅实现 v3。M2c-4 已验证的 Zink 路径仍独立保留。后续需评估 KGSL 下的导入、同步和呈现反馈，不能仅提高协议版本号。M3 仍需处理窗口装饰、光标主题、Compose 数据、应用菜单、会话服务和持久安装。
 
 M2d 将参考 Celestia-Slate 的设备适配，先记录 Android 历史样本、压力、倾角、方向与时间戳，再对照内层 tablet-v2 客户端。Debian KWin 6.3.6 的 src/backends/wayland/wayland_backend.cpp 中 WaylandInputDevice::isTabletTool() 固定返回 false，需要验证嵌套后端的转发能力并评估补丁。当前手写笔走指针兼容路径。保留手指和鼠标基线，实物键鼠待测。
+
+## 13. M2d 数位笔输入
+
+2026-12-18，0.10.0-dev 继续使用免 root、免 PRoot 的 Debian 13 和嵌套 KWin。KWin 的 Wayland 宿主后端没有接收 tablet-v2 的实现，现由独立的 ARM64 输入模块给 KWin 注册平板与笔，KWin 自行决定焦点并向内层客户端分发标准 tablet-v2 事件。未申请访问 /dev/input，未创建系统级虚拟设备。
+
+- Android 读取 MotionEvent 当前与历史样本，按横屏视口换算坐标，沿用 Celestia-Slate 的 X = tilt × cos(orientation)、Y = −tilt × sin(orientation)。压力限制在 0～1，KWin 转为 0～65535。当前 Qt 路径将倾角量化至整数度。
+- 应用通过独立线程写入 KWin 子进程专属标准输入，Qt 事件循环接收。仅 kwin_wayland 加载 libestoile-pen.so。compositor/pen/inputdevice.h 摘自 Debian KWin 6.3.6 的 core/inputdevice.h 和 effect/globals.h。此模块使用 KWin 私有 C++ ABI，升级 KWin 或 Qt 前要重新核对声明与符号并复测。
+- 内层准星按 tablet-v2 帧显示压力和倾角。KWin 抬笔事件不发送坐标，适配器先传递最终位置。tests/pen.py 按顺序检查接触与抬笔位置样本的数量、时间戳、坐标、压力和倾角，不把额外的进出感应区事件算作丢样。
+- 0.9.0-dev 用户确认流畅，指出圆环锯齿。0.10.0-dev 加入边缘覆盖率混合，帧率见 README。M3 继续面向 Plasma 6 Wayland。实际绘画应用的压感验收需在引入 Krita 后进行。
+
+本轮 M-Pencil 实笔测试两端分别录到 4021 和 4007 条接触及抬笔位置样本。内层还记录了额外协议事件，先耗尽记录额度。共同前缀 4007 条全部匹配，时间跨度 11.4 秒。末端截断，保留全程丢样率与倾角物理方向校准为待测项。下一步 M3 先建立最小 Plasma 会话及持久用户目录，再逐步验证桌面应用与输入。

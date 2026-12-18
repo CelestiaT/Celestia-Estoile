@@ -17,6 +17,36 @@ internal class KWinSession(private val context: Context) : AutoCloseable {
     private val graphics by lazy { ZinkProbe.libraries(context) }
     private val shell by lazy { DebianRuntime.prepare(context, false, desktop = true) }
     private val children = mutableListOf<Process>()
+    // A stalled KWin reader must never block the outer Wayland dispatch loop.
+    private val samples = java.util.concurrent.ArrayBlockingQueue<ByteArray>(1024)
+    private var writer: Thread? = null
+    @Volatile private var penError: Throwable? = null
+
+    fun writePen(bytes: ByteArray) {
+        check(samples.offer(bytes)) { "数位笔队列已满" }
+    }
+
+    private fun startWriter(process: Process) {
+        writer = kotlin.concurrent.thread(name = "EstoilePen") {
+            try {
+                File(logs, "pen.bin").outputStream().use { trace ->
+                    var count = 0
+                    val out = process.outputStream
+                    while (!Thread.currentThread().isInterrupted) {
+                        val sample = samples.take()
+                        if (count++ < 4096) trace.write(sample)
+                        out.write(sample)
+                        out.flush()
+                    }
+                }
+            } catch (_: InterruptedException) {
+                // Session closed.
+            } catch (error: java.io.IOException) {
+                penError = error
+            }
+        }
+    }
+
     private var inner: Process? = null
     private var bus: Process? = null
 
@@ -39,6 +69,8 @@ internal class KWinSession(private val context: Context) : AutoCloseable {
             }
             stamp.writeText(apk)
         }
+        val module = File(lib, "libestoile-pen.so")
+        context.assets.open("wayland/libestoile-pen.so").use { src -> module.outputStream().use { src.copyTo(it) } }
         val client = File(root, "usr/bin/estoile-target")
         context.assets.open("wayland/target").use { src -> client.outputStream().use { src.copyTo(it) } }
         check(client.setExecutable(true, true))
@@ -59,6 +91,7 @@ internal class KWinSession(private val context: Context) : AutoCloseable {
         pb.environment().apply {
             clear()
             for (entry in shell.env) put(entry.substringBefore('='), entry.substringAfter('='))
+            if (name == "kwin_wayland") put("LD_PRELOAD", getValue("LD_PRELOAD") + ":$lib/libestoile-pen.so")
             put("DDNATV_REAL_EXE", exe.path)
             put("DBUS_SESSION_BUS_ADDRESS","unix:path=/run/estoile/bus")
             put("XDG_RUNTIME_DIR","/run/estoile")
@@ -74,7 +107,10 @@ internal class KWinSession(private val context: Context) : AutoCloseable {
             put("WAYLAND_DISPLAY", if (name == "estoile-target") "wayland-1" else "wayland-0")
             if (name == "estoile-target") put("ESTOILE_NESTED","1")
         }
-        return pb.start().also { children.add(it); it.outputStream.close() }
+        return pb.start().also {
+            children.add(it)
+            if (name == "kwin_wayland") startWriter(it) else it.outputStream.close()
+        }
     }
 
     fun run(render: (Process, File) -> Unit) {
@@ -112,17 +148,21 @@ internal class KWinSession(private val context: Context) : AutoCloseable {
     }
 
     fun tick() {
+        penError?.let { throw it }
         check(bus?.isAlive == true) { "D-Bus 已退出" }
         if (inner == null && File(run,"wayland-1").exists()) inner = launch("estoile-target")
         check(inner?.isAlive != false) { "内层客户端退出 · " + File(logs,"estoile-target.log").readText().takeLast(120) }
     }
 
     override fun close() {
+        writer?.interrupt()
         for (child in children.asReversed()) {
             if (!child.isAlive) continue
             child.destroy()
             if (!child.waitFor(500, TimeUnit.MILLISECONDS)) child.destroyForcibly().waitFor()
         }
+        writer?.join(500)
+        writer = null
         children.clear()
         listOf("bus","wayland-1").forEach { File(run,it).delete() }
     }

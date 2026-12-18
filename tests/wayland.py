@@ -113,6 +113,18 @@ open_probe()
 pattern(1400, 1010)
 print('Nested KWin' if nested else 'Wayland', 'frame, touch, drag, keyboard, mouse, surface restore, teardown and reopen passed')
 
+if nested:
+    from pen import compare
+    press('swipe', 700, 127, 700, 127, 750)
+    expect('pen out')
+    pattern(2064, 1010)
+    compare(sys.argv[1], replay=True)
+    press('stylus', 'swipe', 736, 512, 1400, 1342, 350)
+    pattern(1400, 1342)
+    compare(sys.argv[1], replay=True)
+    press('keyevent', 'SPACE')
+    pattern(1400, 1010)
+
 if '--bench' in sys.argv:
     # Keep the swipe shorter than the 128-sample SurfaceFlinger history at 120 Hz.
     import shlex

@@ -12,4 +12,4 @@ fetch_kwin() {
     echo "$2  $file" | sha256sum -c -
 }
 export -f fetch_kwin
-xargs -P 10 -n 3 bash -c 'fetch_kwin "$@"' _ < desktop/kwin.lock
+xargs -P 10 -n 3 bash -c 'fetch_kwin "$@"' _ < "${1:-desktop/kwin.lock}"
