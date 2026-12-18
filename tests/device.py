@@ -1,5 +1,6 @@
 """Cold-start the installed diagnostic APK on a selected Android device."""
 import argparse
+import hashlib
 import re
 import subprocess
 import time
@@ -22,6 +23,28 @@ def screen():
     return [node.attrib for node in tree.iter('node') if node.get('package') == APP]
 
 
+def check_direct():
+    def fetch(name):
+        return subprocess.check_output(['adb', '-s', options.serial, 'exec-out', 'run-as', APP,
+                                        'cat', 'cache/vulkan/' + name], timeout=15)
+
+    hashes = fetch('direct.sha256')
+    assert len(hashes) == 96
+    for index in range(3):
+        # The shader repeats every 256 pixels on each axis.
+        tile = b''.join(bytes(channel for x in range(256)
+                              for channel in (x ^ (index * 85), y, 255 * ((x//32 ^ y//32) & 1), 255))
+                        * 5 for y in range(256))
+        expected = (tile * 4)[:1280*800*4]
+        if hashlib.sha256(expected).digest() != hashes[index*32:(index+1)*32]:
+            raise RuntimeError(f'Direct frame {index} hash mismatch')
+    if fetch('direct.rgba') != expected:
+        raise RuntimeError('Direct preview pixels differ')
+    log = fetch('direct.log').decode()
+    if 'AHB sentinel matched' not in log or log.count('fence and readback acknowledged') != 3:
+        raise RuntimeError(log[-500:])
+
+
 def test():
     adb('shell', 'am', 'start', '-S', '-W', '-n', APP + '/.MainActivity')
     label = 'adreno 660' if options.gpu else 'debian 13'
@@ -38,7 +61,8 @@ def test():
             raise RuntimeError(result)
         if options.gpu and 'GPU 离屏绘制通过' in result:
             for marker in ('Adreno (TM) 660', 'KGSL: /dev/kgsl-3d0',
-                           '65536 / 65536 pixels matched', 'all rows matched', 'Android DMA-BUF matched · AHB'):
+                           '65536 / 65536 pixels matched', 'all rows matched', 'Android DMA-BUF matched · AHB',
+                           'Turnip → AHB direct matched'):
                 if marker not in result:
                     raise RuntimeError(result)
             data = subprocess.check_output(['adb', '-s', options.serial, 'exec-out', 'run-as', APP,
@@ -51,6 +75,7 @@ def test():
                                                 'cat', 'cache/vulkan/received.rgba'], timeout=10)
             if received != expected:
                 raise RuntimeError('Cross-process DMA-BUF mismatch')
+            check_direct()
             return
         if 'Debian 基础测试通过' in result:
             for marker in ('bash  debian 13', 'KGSL O_RDWR OK', 'pthread + shm + Unix socket OK'):
@@ -68,5 +93,5 @@ if __name__ == '__main__':
     options = parser.parse_args()
     for i in range(options.runs):
         test()
-        checks = 'Turnip, cross-process DMA-BUF and all 65536 pixels' if options.gpu else 'Debian, IPC and KGSL open'
+        checks = 'Turnip, DMA-BUF and three 1280x800 direct AHB frames' if options.gpu else 'Debian, IPC and KGSL open'
         print(f'Cold start {i+1}: {checks} passed', flush=True)

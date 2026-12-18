@@ -3,6 +3,7 @@ package org.celestia.estoile
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.LocalServerSocket
+import java.security.MessageDigest
 import java.util.UUID
 import java.io.File
 import java.nio.ByteBuffer
@@ -78,15 +79,54 @@ object GpuProbe {
                 DmaFrame.receive(server)
             }
             // Force independent GPU readback from the actual hardware preview for validation.
-            val copy = checkNotNull(preview.copy(Bitmap.Config.ARGB_8888, false))
-            val received = ByteArray(copy.byteCount)
-            copy.copyPixelsToBuffer(ByteBuffer.wrap(received))
-            copy.recycle()
-            check(received.contentEquals(frame.readBytes())) { "Android DMA-BUF 像素不匹配" }
+            fun readback(bitmap: Bitmap): ByteArray {
+                val copy = checkNotNull(bitmap.copy(Bitmap.Config.ARGB_8888, false))
+                val received = ByteArray(copy.byteCount)
+                copy.copyPixelsToBuffer(ByteBuffer.wrap(received))
+                copy.recycle()
+                return received
+            }
+            val reference = frame.readBytes()
+            val received = readback(preview)
+            check(received.contentEquals(reference)) { "DMA-BUF 像素不匹配" }
             File(dir, "received.rgba").writeBytes(received)
             report("Android DMA-BUF matched · AHB · EGL import ${DmaFrame.eglImport()}")
             report(DmaFrame.androidVulkan())
-            return preview
+            val directLog = File(dir, "direct.log")
+            val directFrame = File(dir, "direct.rgba")
+            val hashes = File(dir, "direct.sha256")
+            check(!hashes.exists() || hashes.delete())
+            check(!directFrame.exists() || directFrame.delete())
+            val directName = "estoile-${UUID.randomUUID()}"
+            builder.environment()["ESTOILE_FRAME_SOCKET"] = directName
+            builder.command()[builder.command().lastIndex] = "--ahb"
+            builder.redirectOutput(directLog)
+            try {
+                val direct = LocalServerSocket(directName).use { server ->
+                    DmaFrame.direct(builder, server) { bitmap, index ->
+                        val pixels = readback(bitmap)
+                        val tile = reference.clone()
+                        for (i in tile.indices step 4) {
+                            tile[i] = (tile[i].toInt() xor (index * 85)).toByte()
+                        }
+                        val expected = ByteArray(1280*800*4)
+                        for (y in 0 until 800) {
+                            val start = (y % 256)*1024
+                            for (x in 0 until 5) {
+                                tile.copyInto(expected, (y*5+x)*1024, start, start+1024)
+                            }
+                        }
+                        check(expected.contentEquals(pixels)) { "AHB frame $index 像素不匹配" }
+                        hashes.appendBytes(MessageDigest.getInstance("SHA-256").digest(pixels))
+                        if (index == 2) directFrame.writeBytes(pixels)
+                    }
+                }
+                report("Turnip → AHB direct matched · 1280 × 800 × 3")
+                return direct
+            } catch (e: Exception) {
+                report("AHB 兼容模式 · ${e.message}")
+                return preview
+            }
         }
         error("没有通过像素校验的 Turnip 驱动")
     }

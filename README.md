@@ -1,6 +1,6 @@
 # Celestia-Estoile
 
-面向 Snapdragon 888 / Adreno 660 的横屏 Debian 13 桌面移植。当前版本 0.5.0-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制、DMA-BUF 跨进程传递、Android HardwareBuffer 预览和 Wayland 单窗口显示与输入。KWin 与 Plasma 尚未集成。详见 [移植计划](Celestia-Estoile-Plan.md)。
+面向 Snapdragon 888 / Adreno 660 的横屏 Debian 13 桌面移植。当前版本 0.6.0-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制、DMA-BUF 跨进程传递、Turnip 直接渲染到 Android HardwareBuffer 和 Wayland 单窗口显示与输入。KWin 与 Plasma 尚未集成。详见 [移植计划](Celestia-Estoile-Plan.md)。
 
 ## 使用终端
 
@@ -34,7 +34,9 @@ Android 端在应用私有目录 files/trixie/run/estoile 创建 wayland-0。Deb
 
 测试绘制覆盖整个 256 × 256 图像的三角形。片元着色器将坐标写入红绿通道，将方格奇偶性写入蓝通道。程序等待 fence，回读 RGBA8 并逐像素比较，再单独绘制线性图像，导出 DMA-BUF，执行 CPU 读同步并按实际行距逐行比对。
 
-Debian 进程通过独立 Unix socket 和 SCM_RIGHTS 传递文件描述符，另附 48 字节的尺寸、格式、偏移、行距和分配大小。Android 在发送进程退出后接收，检查对端 UID、格式和范围，在 DMA_BUF_IOCTL_SYNC 读同步区间内将各行复制到 Android 分配的 HardwareBuffer。此预览要求 Android 11 以上。ImageView 显示其硬件位图，诊断程序另行回读并与首张图比较。脚本独立核对两份像素。该路径仍有一次 CPU 行拷贝，尚未接入 Wayland linux-dmabuf。驱动报告的 Vulkan 版本来自 Linux 用户空间，首页系统值来自 Android PackageManager。
+Debian 进程通过独立 Unix socket 和 SCM_RIGHTS 传递文件描述符，另附 48 字节的尺寸、格式、偏移、行距和分配大小。Android 在发送进程退出后接收，检查对端 UID、格式和范围，在 DMA_BUF_IOCTL_SYNC 读同步区间内将各行复制到 Android 分配的 HardwareBuffer。此预览要求 Android 11 以上。诊断程序回读其硬件位图并与首张图比较，保留该图作为兼容预览。脚本独立核对两份像素。该路径仍有一次 CPU 行拷贝，尚未接入 Wayland linux-dmabuf。驱动报告的 Vulkan 版本来自 Linux 用户空间，首页系统值来自 Android PackageManager。
+
+随后 Android 分配 1280 × 800 的 RGBA8 HardwareBuffer，将候选 DMA-BUF 交给 Debian。Turnip 导入后直接在同一块内存上绘制三帧，每帧改变红色通道。Vulkan fence 完成后通知 Android 回读，Android 校验后回传帧号，生产者才能复用。最后一帧由 ImageView 显示。如果直接渲染失败，界面会标记兼容模式并显示先前的 256 × 256 结果。自动测试要求直接路径通过，另从应用缓存读取三个 SHA-256 摘要和最后一帧的完整像素，在主机重新计算并比较。
 
 已连接且解锁的调试平板可执行以下测试。脚本只冷启动本应用，通过 ADB 取回原始像素并独立计算期望值。
 
@@ -75,6 +77,10 @@ QEMU_AARCH64="$PWD/build/usr/bin/qemu-aarch64" tools/verify.sh
 - Gradle Wrapper 沿用 Celestia-Slate 的 9.1.0 配置。Debian 二进制来自官方 trixie 主仓库。调试包用于本地验证，公开分发前还需整理对应源码与各包授权。
 
 ## DBY2-W00 真机验证记录
+
+### 0.6.0-dev
+
+2026-12-18，调试 APK SHA256 为 `015a5ee2b3b85418db411335168d2cb22935da5bfb4ed2dcf33423ff8eae671f`。用户确认上版 Wayland 测试窗口流畅，外接实物键鼠仍待验证。目标平板反向分配的 1280 × 800 图像为 4096000 字节，偏移 0，行距 5120 字节，导入内存类型掩码 0x7。三轮 GPU 冷启动共九帧通过主机独立校验。干净构建、签名、宿主测试、Debian 启动及 Wayland 输入与后台恢复均通过。三轮拖动为 119.0、119.0、120.1 FPS。实际渲染路径无应用层成品帧拷贝，测试包含 CPU 初始化和逐帧回读。Wayland 测试窗口仍走 wl_shm。
 
 ### 0.5.0-dev
 

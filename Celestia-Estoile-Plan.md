@@ -108,3 +108,9 @@ M2c 先将 M2a 的线性 DMA-BUF 导出和 M2b 的跨进程显示结合，核对
 DBY2-W00 已验证 Turnip 导出线性 RGBA8、SCM_RIGHTS 传递、Android 端等待发送进程退出后映射读取，以及按两端各自行距复制到 HardwareBuffer 后显示、回读。测试只发送一次，生产者先完成 Vulkan 外部队列所有权释放并等待 fence。连续帧仍需限制在途缓冲区数量并等待消费者释放。
 
 Android EGL 未报告 EGL_EXT_image_dma_buf_import。Android Vulkan 报告 VK_KHR_external_memory_fd 与 VK_ANDROID_external_memory_android_hardware_buffer，未报告 VK_EXT_external_memory_dma_buf。不能根据 FD 扩展推断支持直接导入 DMA-BUF。后续保持同步行拷贝作为兼容路径，独立验证 Android 分配的缓冲区能否供 Debian Turnip 导入，检查实际布局、格式和同步，再决定连续呈现方式。外层 Wayland 仍使用 wl_shm，后续需接入 linux-dmabuf 协议并验证 KWin 要求的接口。
+
+## 9. M2c-2 反向分配与 M2c-3 入口
+
+DBY2-W00 的 Android gralloc 分配 RGBA8 HardwareBuffer。当前诊断使用 CPU_WRITE_OFTEN、GPU_SAMPLED_IMAGE 和 GPU_COLOR_OUTPUT。native handle 的第一个文件描述符只作为这台设备的候选数据平面，不能假定其他布局或 ROM 也适用。Android 先写入已知图案，Debian 逐像素核对并检查分配长度、行距、偏移和可导入内存类型后才执行 Vulkan 导入。绘制期间不需要 CPU 搬运成品帧。诊断仍包含初始化和回读开销。
+
+下一步 M2c-3 要区分两种分配方向。普通 Wayland 客户端通过 linux-dmabuf 提交自己分配的缓冲区。先收窄到已验证的单平面线性格式，检查尺寸、修饰符、同步和释放，保留行拷贝及 wl_shm 路径。Android 反向分配则要求生产者能够使用指定的外部缓冲区。需另外验证缓冲池、消费者完成信号和 KWin 输出端的接入方式。当前三帧串行回读只能验证单块内存的复用，不能代替持续合成与显示端释放测试。

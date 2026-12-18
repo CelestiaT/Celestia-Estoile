@@ -23,16 +23,64 @@ internal object DmaFrame {
     }
     private external fun readPixels(fd: Int, offset: Int, stride: Int, size: Int, target: HardwareBuffer): Int
 
-    fun receive(server: LocalServerSocket): Bitmap {
-        check(android.os.Build.VERSION.SDK_INT >= 30) { "HardwareBuffer 预览需要 Android 11+" }
+    private external fun prepareTarget(target: HardwareBuffer): Int
+
+    fun direct(builder: ProcessBuilder, server: LocalServerSocket, verify: (Bitmap, Int) -> Unit): Bitmap {
+        val usage = HardwareBuffer.USAGE_CPU_WRITE_OFTEN or HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or
+            HardwareBuffer.USAGE_GPU_COLOR_OUTPUT
+        HardwareBuffer.create(1280, 800, HardwareBuffer.RGBA_8888, 1, usage).use { target ->
+            val fd = prepareTarget(target)
+            check(fd >= 0) { "AHB prepare $fd" }
+            ParcelFileDescriptor.adoptFd(fd).use { descriptor ->
+                val child = builder.start()
+                try {
+                    accept(server, 5000).use { peer ->
+                        peer.setFileDescriptorsForSend(arrayOf(descriptor.fileDescriptor))
+                        peer.outputStream.write('A'.code)
+                        peer.setFileDescriptorsForSend(null)
+                        peer.soTimeout = 8000
+                        repeat(3) { index ->
+                            check(peer.inputStream.read() == index) { "AHB frame $index" }
+                            // The producer cannot reuse the allocation until readback finishes.
+                            val view = checkNotNull(Bitmap.wrapHardwareBuffer(target, null))
+                            try {
+                                verify(view, index)
+                            } finally {
+                                view.recycle()
+                            }
+                            peer.outputStream.write(index)
+                        }
+                    }
+                    check(child.waitFor(15, java.util.concurrent.TimeUnit.SECONDS)) { "AHB timeout" }
+                    check(child.exitValue() == 0) { "AHB import exit ${child.exitValue()}" }
+                } finally {
+                    if (child.isAlive) child.destroyForcibly().waitFor()
+                }
+            }
+            return checkNotNull(Bitmap.wrapHardwareBuffer(target, null))
+        }
+    }
+
+    private fun accept(server: LocalServerSocket, timeout: Int): android.net.LocalSocket {
         val pending = StructPollfd().apply {
             fd = server.fileDescriptor
             events = OsConstants.POLLIN.toShort()
         }
-        check(Os.poll(arrayOf(pending), 1500) == 1) { "DMA-BUF 接收超时" }
-        server.accept().use { peer ->
+        check(Os.poll(arrayOf(pending), timeout) == 1) { "DMA-BUF 接收超时" }
+        val peer = server.accept()
+        try {
             check(peer.peerCredentials.uid == android.os.Process.myUid())
             peer.soTimeout = 1500
+            return peer
+        } catch (e: Exception) {
+            peer.close()
+            throw e
+        }
+    }
+
+    fun receive(server: LocalServerSocket): Bitmap {
+        check(android.os.Build.VERSION.SDK_INT >= 30) { "HardwareBuffer 预览需要 Android 11+" }
+        accept(server, 1500).use { peer ->
             val bytes = ByteArray(48)
             val stream = DataInputStream(peer.inputStream)
             val count = stream.read(bytes)

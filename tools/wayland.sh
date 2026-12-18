@@ -26,8 +26,8 @@ guest-gcc "${common[@]}" -I"$1/usr/include" compositor/client.c -L"$lib" -Wl,-rp
 cp -L "$lib/libwayland-client.so.0" "$lib/libffi.so.8" "$assets/"
 cp compositor/NOTICE-* "$assets/"
 
-imports libc mmap munmap ioctl strcmp memset memcpy
-imports libandroid AHardwareBuffer_fromHardwareBuffer AHardwareBuffer_describe AHardwareBuffer_lock AHardwareBuffer_unlock
+imports libc fcntl mmap munmap ioctl strcmp memset memcpy
+imports libandroid AHardwareBuffer_getNativeHandle AHardwareBuffer_fromHardwareBuffer AHardwareBuffer_describe AHardwareBuffer_lock AHardwareBuffer_unlock
 imports libvulkan vkCreateInstance vkDestroyInstance vkEnumeratePhysicalDevices vkEnumerateDeviceExtensionProperties
 guest-gcc -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-unused-parameter \
     -ffreestanding -fPIC -shared -ffixed-x18 -fno-stack-protector -fno-builtin -nostdlib \

@@ -1,5 +1,6 @@
 // Android arm64. Read only the fixed-format, one-plane diagnostic image.
 #include <jni.h>
+#include <fcntl.h>
 #include <stdint.h>
 #include <sys/mman.h>
 #include <sys/ioctl.h>
@@ -77,4 +78,27 @@ JNIEXPORT jint JNICALL Java_org_celestia_estoile_DmaFrame_vulkanFlags(JNIEnv *en
     }
     vkDestroyInstance(instance, NULL);
     return flags;
+}
+
+// Device-specific gralloc probe. Treat fd[0] as a candidate only. The guest
+// must verify the entire linear test pattern before giving the FD to Vulkan.
+typedef struct { int version, numFds, numInts, data[]; } NativeHandle;
+extern const NativeHandle *AHardwareBuffer_getNativeHandle(const AHardwareBuffer *);
+
+JNIEXPORT jint JNICALL Java_org_celestia_estoile_DmaFrame_prepareTarget(
+    JNIEnv *env, jobject self, jobject target) {
+    AHardwareBuffer *hardware = AHardwareBuffer_fromHardwareBuffer(env, target);
+    if (!hardware) return -1;
+    BufferDesc desc;
+    AHardwareBuffer_describe(hardware, &desc);
+    if (desc.width != 1280 || desc.height != 800 || desc.layers != 1 ||
+        desc.format != 1 || desc.stride != 1280) return -2;
+    const NativeHandle *handle = AHardwareBuffer_getNativeHandle(hardware);
+    if (!handle || handle->numFds < 1) return -3;
+    void *out;
+    if (AHardwareBuffer_lock(hardware, 3u << 4, -1, NULL, &out)) return -4;
+    uint32_t *pixels = out;
+    for (uint32_t i = 0; i < 1280*800; ++i) pixels[i] = 0xffa50000u | i;
+    if (AHardwareBuffer_unlock(hardware, NULL)) return -5;
+    return fcntl(handle->data[0], F_DUPFD_CLOEXEC, 0);
 }
