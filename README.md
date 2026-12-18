@@ -1,6 +1,6 @@
 # Celestia-Estoile
 
-面向 Snapdragon 888 / Adreno 660 的横屏 Debian 13 桌面移植。当前版本 0.10.0-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制、DMA-BUF 跨进程传递、Turnip 直接渲染到 Android HardwareBuffer、Wayland 单窗口输入、linux-dmabuf 连续呈现、Zink 桌面 OpenGL 窗口和嵌套 KWin 6。Plasma Shell 尚未集成。详见 [移植计划](Celestia-Estoile-Plan.md)。
+面向 Snapdragon 888 / Adreno 660 的横屏 Debian 13 桌面移植。当前版本 0.10.1-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制、DMA-BUF 跨进程传递、Turnip 直接渲染到 Android HardwareBuffer、Wayland 单窗口输入、linux-dmabuf 连续呈现、Zink 桌面 OpenGL 窗口和嵌套 KWin 6。Plasma Shell 尚未集成。详见 [移植计划](Celestia-Estoile-Plan.md)。
 
 ## 使用终端
 
@@ -18,7 +18,7 @@
 
 点击「验证 Debian 13 启动」。应用只解包 APK 内置的最小测试文件到私有 probe 目录，依次运行 true、Bash 读取 /etc/os-release、env -i 启动 Bash 和 id、切回 Android 应用 UID。每次测试会重新准备测试文件。失败时记录左侧输出。
 
-右侧用主动笔试写。笔迹粗细反映压力，左侧显示原始压力、倾角、按 Slate 坐标约定分解的 X/Y 和历史采样条数。双指轻触可清空。用户已确认目标平板试写正常。该界面不验证嵌套 Wayland 的压感转发。
+右侧用主动笔试写。笔迹粗细反映压力，左侧显示原始压力、倾角、按横屏笔杆方向校准的 X/Y 和历史采样条数。双指轻触可清空。用户已确认目标平板试写正常。该界面不验证嵌套 Wayland 的压感转发。
 
 ## Wayland 单窗口测试
 
@@ -86,7 +86,7 @@ python3 tests/wayland.py <设备序列号> --kwin --bench
 
 ### M-Pencil 与 tablet-v2
 
-在嵌套 KWin 窗口中从轻到重试写，橙色圆环随内层客户端收到的压力增大，蓝点偏移显示倾角分量。长按上方状态文字可回放含历史样本的合成笔迹。触摸、鼠标和直接 Wayland 窗口仍可独立测试。两个窗口均对准星圆环做了抗锯齿处理。
+在嵌套 KWin 窗口中从轻到重试写，橙色圆环随内层客户端收到的压力增大，蓝点应跟随笔杆倾倒方向，屏幕向右为 X 正向，向下为 Y 正向。长按上方状态文字可回放含历史样本的合成笔迹。触摸、鼠标和直接 Wayland 窗口仍可独立测试。两个窗口均对准星圆环做了抗锯齿处理。
 
 实笔比对请重新进入 KWin 测试，短暂试写后抬笔，保持窗口打开。以下命令仅读取该次会话的数据，不注入输入。
 
@@ -128,10 +128,14 @@ QEMU_AARCH64="$PWD/build/usr/bin/qemu-aarch64" tools/verify.sh
 
 - Android 版 libwayland-server.so、libffi.so、服务端头文件、xdg-shell 与 linux-dmabuf 生成文件来自本地 DroidDeck 的 waylandcomp 和 jniLibs。许可见 [Wayland](compositor/NOTICE-wayland)、[libffi](compositor/NOTICE-ffi) 和生成文件头。Debian 客户端库与开发包由 graphics/debian.lock 固定。
 - DroidDeck effe93d04 的 tools/nativeguest、tools/linuxfs/preload/guest_dns.h、ddexec.c、ElfSeccompPatch.kt 和 GuestNameService.kt。保留 [上游许可](LICENSE) 和 [NativeGuest 许可](runtime/nativeguest/LICENSE)。启动器入口改为汇编，兼容 GCC ARM64。Kotlin 包名调整为 org.celestia.estoile。上游目录中的说明仅描述原项目。
-- Celestia-Slate f0c68b8 的 DrawingCanvas.kt 提供笔压归一化和倾角坐标约定。这里使用本地 MotionEvent 历史采样，无需远端 TCP 或 uinput。
+- Celestia-Slate f0c68b8 的 DrawingCanvas.kt 提供笔压归一化和倾角分解参考，横屏倾角轴已按目标平板实测交换。这里使用本地 MotionEvent 历史采样，无需远端 TCP 或 uinput。
 - Gradle Wrapper 沿用 Celestia-Slate 的 9.1.0 配置。Debian 二进制来自官方 trixie 主仓库。调试包用于本地验证，公开分发前还需整理对应源码与各包授权。
 
 ## DBY2-W00 真机验证记录
+
+### 0.10.1-dev
+
+调试 APK SHA256 为 `02db1e4858e68a4174bb9248ef7873cd84a03b1d05cbf03e0038aba943081f4a`。按实笔反馈交换横屏倾角轴。平板上的四向合成回放通过，连同 ADB 触控笔拖动共 88 条接触及抬笔位置样本匹配。KWin 触摸、模拟键鼠、后台恢复和重开回归通过。校准后的实笔方向待确认。
 
 ### 0.10.0-dev
 

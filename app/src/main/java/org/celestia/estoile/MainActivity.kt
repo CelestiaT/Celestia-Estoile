@@ -10,8 +10,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.*
 import java.io.File
-import kotlin.math.cos
-import kotlin.math.sin
 
 class MainActivity : Activity() {
     override fun onCreate(state: Bundle?) {
@@ -192,10 +190,10 @@ class MainActivity : Activity() {
                 return true
             }
             val tilt = Math.toDegrees(e.getAxisValue(MotionEvent.AXIS_TILT,i).toDouble())
-            val angle = e.getOrientation(i)
+            val (tx, ty) = landscapeTilt(tilt.toFloat(), e.getOrientation(i))
             val raw = e.getPressure(i)
-            report("压感 %.4f   倾角 %.1f°   历史 %d\nSlate X %.1f°   Y %.1f°".format(
-                raw,tilt,e.historySize,tilt*cos(angle),-tilt*sin(angle)))
+            report("压感 %.4f   倾角 %.1f°   历史 %d\n横屏 X %.1f°   Y %.1f°".format(
+                raw,tilt,e.historySize,tx,ty))
             if (hover) return true
             val canvas = Canvas(ink ?: return true)
             val pointer = e.getPointerId(i)

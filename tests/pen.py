@@ -35,7 +35,10 @@ def compare(serial, replay=False):
         assert len(contacts) >= 9
         for i, (_, _, x, y, p, tx, ty) in enumerate(frames[:8]):
             assert (x, y, p) == (320+80*i, 400, (i+1)*65535//8)
-            assert (tx, ty) == ((10+5*i, 0) if i < 4 else (0, -10-5*i))
+            # Screen coordinates follow the barrel: right, down, left, up.
+            dx, dy = ((1, 0), (0, 1), (-1, 0), (0, -1))[i % 4]
+            magnitude = 10 + 5*i
+            assert (tx, ty) == (dx*magnitude, dy*magnitude), (i, tx, ty)
         assert frames[8][2:5] == [960, 400, 0]
     frames = frames[:len(contacts)]
     print(f'tablet-v2: {len(frames)} matched, {len(set(f[4] for f in frames))} pressure values, '

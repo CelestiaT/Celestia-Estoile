@@ -8,6 +8,10 @@ import java.nio.ByteOrder
 import kotlin.math.cos
 import kotlin.math.sin
 
+// DBY2-W00 landscape, M-Pencil barrel direction: right is +X, down is +Y.
+internal fun landscapeTilt(degrees: Float, orientation: Float) =
+    Pair(-degrees * sin(orientation), degrees * cos(orientation))
+
 internal class PenInput(private val send: (ByteArray) -> Unit) {
     private var active = false
     private var x = 0f
@@ -22,12 +26,11 @@ internal class PenInput(private val send: (ByteArray) -> Unit) {
         active = phase != 4
         x = px
         y = py
-        // Same landscape axes as Celestia-Slate on DBY2-W00.
-        val degrees = Math.toDegrees(tilt.toDouble()).toFloat()
+        val (tx, ty) = landscapeTilt(Math.toDegrees(tilt.toDouble()).toFloat(), angle)
         val pressure = if (phase == 1 || phase == 2) force.coerceIn(0f, 1f) else 0f
         send(ByteBuffer.allocate(32).order(ByteOrder.LITTLE_ENDIAN)
             .putLong(time).putInt(phase).putFloat(x).putFloat(y).putFloat(pressure)
-            .putFloat(degrees * cos(angle)).putFloat(-degrees * sin(angle)).array())
+            .putFloat(tx).putFloat(ty).array())
     }
 
     fun handle(e: MotionEvent, i: Int, area: Rect) {
@@ -61,7 +64,13 @@ internal class PenInput(private val send: (ByteArray) -> Unit) {
             x = area.left + area.width() * (n+4)/16f
             y = area.exactCenterY()
             pressure = (n+1)/8f
-            orientation = if (n < 4) 0f else Math.PI.toFloat()/2
+            // Right, down, left, up, repeated across historical samples.
+            orientation = when (n % 4) {
+                0 -> -Math.PI.toFloat()/2
+                1 -> 0f
+                2 -> Math.PI.toFloat()/2
+                else -> Math.PI.toFloat()
+            }
             setAxisValue(MotionEvent.AXIS_TILT, Math.toRadians(10.25 + n*5).toFloat())
         }
         fun event(action: Int, n: Int) = MotionEvent.obtain(start, start+n*10, action, 1,
