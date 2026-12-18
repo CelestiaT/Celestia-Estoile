@@ -24,6 +24,7 @@ internal object WaylandBridge {
     external fun step(bitmap: Bitmap?, time: Int, timeout: Int): Int
     external fun input(kind: Int, x: Int, y: Int, code: Int, time: Int): Int
     external fun registerSlot(slot: Int, fd: Int): Int
+    external fun bufferType(): Int
     external fun release(): Int
     external fun close(): Int
 }
@@ -33,8 +34,9 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         private const val TAG = "EstoileWayland"
         private val worker = Executors.newSingleThreadExecutor()
     }
+    private val zink by lazy { intent.getBooleanExtra("zink", false) }
     private val pool by lazy { intent.getBooleanExtra("pool", false) }
-    private val dma by lazy { pool || intent.getBooleanExtra("dma", false) }
+    private val dma by lazy { zink || pool || intent.getBooleanExtra("dma", false) }
     private val W get() = if (dma) 1280 else 1200
     private val H get() = if (dma) 800 else 750
     private val queue = ConcurrentLinkedQueue<() -> Unit>()
@@ -83,7 +85,8 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
-        if (pool != intent.getBooleanExtra("pool", false) || (!pool && dma != intent.getBooleanExtra("dma", false))) {
+        if (pool != intent.getBooleanExtra("pool", false) || zink != intent.getBooleanExtra("zink", false) ||
+            (!zink && !pool && dma != intent.getBooleanExtra("dma", false))) {
             setIntent(intent)
             recreate()
         }
@@ -185,31 +188,35 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         val root = File(filesDir, "trixie")
         val runtime = File(root, "run/estoile").apply { mkdirs() }
         Os.chmod(runtime.path, 448) // 0700
-        val dir = File(cacheDir, if (dma) "present" else "wayland").apply { mkdirs() }
-        if (dma) {
+        val dir = File(cacheDir, if (zink) "glwindow" else if (dma) "present" else "wayland").apply { mkdirs() }
+        val libs = if (zink) ZinkProbe.libraries(applicationContext) else dir
+        if (dma && !zink) {
             GpuProbe.extract(this, dir)
             File(dir, "turnip.json").writeText(
                 """{"file_format_version":"1.0.0","ICD":{"library_path":"$dir/turnip.so","api_version":"1.4.0"}}""")
-        } else for (name in listOf("target", "libwayland-client.so.0", "libffi.so.8")) {
+        } else if (!dma) for (name in listOf("target", "libwayland-client.so.0", "libffi.so.8")) {
             assets.open("wayland/$name").use { source ->
                 File(dir, name).outputStream().use { source.copyTo(it) }
             }
         }
-        val program = File(dir, if (dma) "gpu-probe" else "target")
+        val program = File(libs, if (zink) "zink-probe" else if (dma) "gpu-probe" else "target")
         check(program.setExecutable(true))
         val lib = File(root, "usr/lib/aarch64-linux-gnu")
         val ld = File(lib, "ld-linux-aarch64.so.1")
         val exec = File(applicationInfo.nativeLibraryDir, "libddexec.so")
         val log = File(dir, "client.log")
         val builder = ProcessBuilder(exec.path, ld.path, ld.path, "--library-path",
-            "$dir:$lib:$root/usr/lib", "--argv0", program.name, program.path)
+            "$libs:$lib:$root/usr/lib", "--argv0", program.name, program.path)
         if (dma) builder.command().add(if (pool) "--pool" else "--wayland")
         builder.directory(dir).redirectErrorStream(true).redirectOutput(log)
         builder.environment().apply {
             clear()
             for (entry in shell.env) put(entry.substringBefore('='), entry.substringAfter('='))
             put("DDNATV_REAL_EXE", program.path)
-            if (dma) put("VK_DRIVER_FILES", "$dir/turnip.json")
+            if (zink) {
+                ZinkProbe.configure(this, libs)
+                put("LD_PRELOAD", getValue("LD_PRELOAD") + ":$libs/egl-kgsl.so")
+            } else if (dma) put("VK_DRIVER_FILES", "$dir/turnip.json")
             put("PWD", dir.path)
             put("XDG_RUNTIME_DIR", "/run/estoile")
             put("WAYLAND_DISPLAY", "wayland-0")
@@ -307,13 +314,18 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
             val frame = WaylandBridge.step(bitmap, now.toInt(), if (now < activeUntil) 2 else 16)
             check(frame >= 0) { "Wayland dispatch" }
             if (frame == 1) {
+                if (zink && !ready) {
+                    check(WaylandBridge.bufferType() == 2) { "Zink 未通过 DMA-BUF 提交" }
+                    check((bitmap.getPixel(W/2,H/2) and 0xffffff) != 0) { "Zink 首帧为黑色" }
+                }
                 dispatchNs += System.nanoTime() - start
                 activeUntil = now + 200
                 if (!ready) {
                     ready = true
                     Log.i(TAG, "first frame dma=$dma")
                     runOnUiThread {
-                        status.text = if (dma) "Turnip   /   linux-dmabuf v3   ·   1280 × 800   ·   三缓冲   ·   CPU 复制"
+                        status.text = if (zink) "Zink   /   OpenGL   ·   EGL Wayland   ·   1280 × 800   ·   DMA-BUF 复制"
+                            else if (dma) "Turnip   /   linux-dmabuf v3   ·   1280 × 800   ·   三缓冲   ·   CPU 复制"
                             else "Debian 13   /   wayland-0   ·   1200 × 750   ·   触摸拖动或移动鼠标   ·   方向键微调   ·   空格居中"
                     }
                 }

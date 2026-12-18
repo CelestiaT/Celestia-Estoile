@@ -149,3 +149,6 @@ void present_commit(unsigned slot) {
     wl_surface_commit(surface);
     wl_display_flush(display);
 }
+
+struct wl_display *present_display(void) { return display; }
+struct wl_surface *present_surface(void) { return surface; }

@@ -14,7 +14,7 @@ static struct wl_listener gone, in_use;
 static Resource *sampling;
 static int width, height, keyfd, configured, dirty, focused;
 static uint32_t serial;
-static int committed;
+static int committed, last_kind;
 // Valid only for the duration of step().
 static JNIEnv *env;
 static jobject bitmap;
@@ -87,6 +87,7 @@ static void commit(ARGS) {
             return;
         }
         int slot = dma_slot(buffer);
+        last_kind = b ? 1 : slot < 0 ? 2 : 3;
         if (slot >= 0) {
             if (sampling) {
                 wl_client_post_implementation_error(client, "pending texture read");
@@ -221,6 +222,7 @@ JNI(step)(JNIEnv *e, jobject self, jobject dst, jint time, jint timeout) {
     wl_display_flush_clients(display);
     return rc < 0 ? -1 : dirty;
 }
+JNI(bufferType)(JNIEnv *e, jobject self) { return last_kind; }
 JNI(input)(JNIEnv *e, jobject self, jint kind, jint x, jint y, jint code, jint time) {
     if (!focused || !surface) return 0;
     wl_fixed_t fx = wl_fixed_from_int(x), fy = wl_fixed_from_int(y);

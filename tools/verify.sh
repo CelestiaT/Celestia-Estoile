@@ -35,7 +35,14 @@ with zipfile.ZipFile(sys.argv[1]) as apk:
         elf = gpu.read(name)
         assert elf[:6] == b'\x7fELF\x02\x01' and int.from_bytes(elf[18:20], 'little') == 183, name
     assert 'licenses/dd-turnip/NOTICE' in gpu.namelist()
-    for path in apk.namelist() + root.namelist() + base.namelist() + gpu.namelist():
+    gl = zipfile.ZipFile(io.BytesIO(apk.read('assets/zink.zip')))
+    for name in ('zink-probe', 'egl-kgsl.so', 'libEGL.so.1', 'libEGL_mesa.so.0', 'libOpenGL.so.0',
+                 'libGLdispatch.so.0', 'zink_dri.so', 'libLLVM.so.19.1', 'libwayland-egl.so.1'):
+        with gl.open(name) as f:
+            elf = f.read(20)
+        assert elf[:6] == b'\x7fELF\x02\x01' and int.from_bytes(elf[18:20], 'little') == 183, name
+    assert 'licenses/mesa-libgallium/copyright' in gl.namelist()
+    for path in gl.namelist() + apk.namelist() + root.namelist() + base.namelist() + gpu.namelist():
         assert not any(s in path.lower() for s in ('proot', 'steam', 'proton', 'wine', 'qemu')), path
 PY
 bash tests/smoke.sh

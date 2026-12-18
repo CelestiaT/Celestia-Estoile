@@ -11,6 +11,7 @@ glslc -mfmt=c graphics/fullscreen.vert -o "$tmp/vertex.inc"
 glslc -mfmt=c graphics/tiles.frag -o "$tmp/fragment.inc"
 export PATH=$PWD/build/cross/usr/bin:$PATH LD_LIBRARY_PATH=$PWD/build/cross/usr/lib/x86_64-linux-gnu
 bash tools/wayland.sh "$tmp"
+bash tools/zink.sh "$tmp"
 guest-gcc -O2 -Wall -Wextra -Werror -Wno-unused-parameter -I"$tmp/usr/include" -I"$tmp" -Icompositor/protocol graphics/probe.c graphics/present.c \
     compositor/protocol/{xdg-shell,linux-dmabuf-v1}-protocol.c \
     -L"$tmp/usr/lib/aarch64-linux-gnu" -Wl,-rpath-link,"$tmp/usr/lib/aarch64-linux-gnu" -lwayland-client -lvulkan -o "$tmp/gpu-probe"

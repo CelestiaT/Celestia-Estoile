@@ -53,7 +53,11 @@ class MainActivity : Activity() {
         terminal("打开 Debian 终端", false)
         terminal("APT 维护终端 · 模拟 root", true)
         val gpu = Button(this).apply { text = "验证 Adreno 660 离屏绘制" }
-        panel.addView(gpu)
+        val zink = Button(this).apply { text = "Zink · OpenGL" }
+        panel.addView(LinearLayout(this).apply {
+            addView(gpu, LinearLayout.LayoutParams(0, -2, 1.45f))
+            addView(zink, LinearLayout.LayoutParams(0, -2, 1f))
+        })
         panel.addView(Button(this).apply {
             text = "启动 Wayland 测试"
             setOnClickListener {
@@ -75,6 +79,13 @@ class MainActivity : Activity() {
                     .putExtra("pool", true).addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
             }
         })
+        panel.addView(Button(this).apply {
+            text = "Zink · EGL 窗口"
+            setOnClickListener {
+                startActivity(android.content.Intent(this@MainActivity, WaylandActivity::class.java)
+                    .putExtra("zink", true).addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            }
+        })
         val log = label("",14f)
         val preview = ImageView(this).apply {
             visibility = View.GONE
@@ -82,29 +93,33 @@ class MainActivity : Activity() {
             maxHeight = (200 * dp).toInt()
         }
         panel.addView(preview)
-        gpu.setOnClickListener {
+        fun graphics(useZink: Boolean) {
+            zink.isEnabled = false
             gpu.isEnabled = false
             run.isEnabled = false
             preview.visibility = View.GONE
             log.text = ""
             Thread {
                 try {
-                    val frame = GpuProbe.run(applicationContext) { line ->
-                        runOnUiThread { log.append("$line\n") }
-                    }
+                    val report: (String) -> Unit = { line -> runOnUiThread { log.append("$line\n") } }
+                    val frame = if (useZink) ZinkProbe.run(applicationContext, report)
+                        else GpuProbe.run(applicationContext, report)
                     runOnUiThread {
                         preview.setImageBitmap(frame)
                         preview.visibility = View.VISIBLE
-                        log.append("GPU 离屏绘制通过")
+                        log.append(if (useZink) "Zink 验证通过" else "GPU 离屏绘制通过")
                     }
                 } catch (e: Exception) {
                     runOnUiThread { log.append("失败 · ${e.message}") }
                 } finally {
-                    runOnUiThread { gpu.isEnabled = true; run.isEnabled = true }
+                    runOnUiThread { zink.isEnabled = true; gpu.isEnabled = true; run.isEnabled = true }
                 }
             }.start()
         }
+        gpu.setOnClickListener { graphics(false) }
+        zink.setOnClickListener { graphics(true) }
         run.setOnClickListener {
+            zink.isEnabled = false
             run.isEnabled = false
             gpu.isEnabled = false
             preview.visibility = View.GONE
@@ -116,7 +131,7 @@ class MainActivity : Activity() {
                 } catch (e: Exception) {
                     report("失败 · ${e.message}")
                 } finally {
-                    runOnUiThread { run.isEnabled = true; gpu.isEnabled = true }
+                    runOnUiThread { zink.isEnabled = true; run.isEnabled = true; gpu.isEnabled = true }
                 }
             }.start()
         }

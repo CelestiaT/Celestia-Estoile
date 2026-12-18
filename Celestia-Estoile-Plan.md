@@ -122,3 +122,11 @@ Android 外层服务在本地 wayland-0 提供 zwp_linux_dmabuf_v1 版本 3，�
 兼容路径对 Debian 分配的线性 DMA-BUF 做 CPU 同步读取。反向分配路径在协议之外增加 Android 端缓冲池握手。服务端按设备号及 inode 匹配池中对象，使用 EGLImage 在 GLES 中采样，glFinish 后才允许重写。该握手仅在配套客户端中实现。普通 Wayland 客户端不能自动共享这个缓冲池。目标机的特殊布局、阻塞等待及应用后台行为均需在集成 KWin 时复查。
 
 M2c-4 先验证 Debian Zink 在 Turnip 上创建真实 OpenGL 上下文并核实渲染器与像素。随后测试 Mesa Wayland WSI 的格式选择与同步需求。检查客户端需要的 wl_output、wl_surface 版本、格式和 EGL 扩展，再按实测补充。当前波纹动画由 Vulkan 客户端手动提交，不作为 Mesa WSI 或 KWin 已经运行的证据。
+
+## 11. M2c-4 Zink 与 M2c-5 入口
+
+在 DBY2-W00 上验证了 Debian 13 的 GLVND、Mesa EGL 和 Zink 通过 Linux Turnip 使用 Adreno 660。离屏上下文和标准 Wayland EGL 窗口均报告 OpenGL 4.6 Core，已经核对三帧 GLSL 输出与 KGSL 设备。测试入口与数据见 [0.8.0-dev 记录](README.md#080-dev)。
+
+首次测试中 eglSwapBuffers 持续成功，默认帧缓冲已有图案，但 wl_shm 接收端全黑。检查 Mesa 25.0.7 的 egl/main/eglapi.c、egl/drivers/dri2/platform_wayland.c 与 gallium/drivers/zink/zink_screen.c 后，将无 DRM 初始化适配限定在窗口进程内的 libEGL_mesa。配合 LIBGL_KOPPER_DRI2，Mesa 窗口现在借助 Vulkan WSI 提交线性 DMA-BUF。外层不透明单窗口允许 ABGR、XBGR、ARGB、XRGB 四种 8888 排列，检查对齐、行距和内存范围。专用 HardwareBuffer 池仍限于 ABGR8888。窗口探针使用 CPU 复制显示，尚未将通用 Mesa 客户端接到专用缓冲池。
+
+M2c-5 先准备隔离的 Debian KWin Wayland 运行依赖和会话 D-Bus。用嵌套模式启动单输出，记录协议绑定与渲染器，按实测补齐 wl_output、输入、缓冲区格式和版本差距。首个验收目标是内层客户端通过 KWin 显示且收到输入，确认外层 Surface 重建时的行为。当前没有验证 KWin、Plasma、XWayland 或完整桌面性能。

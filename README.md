@@ -1,6 +1,6 @@
 # Celestia-Estoile
 
-面向 Snapdragon 888 / Adreno 660 的横屏 Debian 13 桌面移植。当前版本 0.7.0-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制、DMA-BUF 跨进程传递、Turnip 直接渲染到 Android HardwareBuffer、Wayland 单窗口输入和 linux-dmabuf 连续呈现。KWin 与 Plasma 尚未集成。详见 [移植计划](Celestia-Estoile-Plan.md)。
+面向 Snapdragon 888 / Adreno 660 的横屏 Debian 13 桌面移植。当前版本 0.8.0-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制、DMA-BUF 跨进程传递、Turnip 直接渲染到 Android HardwareBuffer、Wayland 单窗口输入、linux-dmabuf 连续呈现和 Zink 桌面 OpenGL 窗口。KWin 与 Plasma 尚未集成。详见 [移植计划](Celestia-Estoile-Plan.md)。
 
 ## 使用终端
 
@@ -57,6 +57,21 @@ Debian 进程通过独立 Unix socket 和 SCM_RIGHTS 传递文件描述符，另
 python3 tests/device.py "$ANDROID_SERIAL" --gpu --runs 3
 ```
 
+## Zink 桌面 OpenGL
+
+- 「Zink · OpenGL」启动无窗口的 Mesa EGL 测试，在 OpenGL Core 上下文编译 GLSL、链接程序并向 RGBA8 帧缓冲绘制三次。预览显示最后一帧。程序检查渲染器、已加载的 Turnip 库、实际打开的 KGSL 设备和全部像素。
+- 「Zink · EGL 窗口」创建 xdg_toplevel 和 wl_egl_window，使用 eglCreatePlatformWindowSurface、桌面 OpenGL 及 eglSwapBuffers 绘制动态光环。Mesa 负责窗口交换。外层服务确认收到 DMA-BUF，检查首帧中心像素，再将内容复制到 Android Bitmap。按 Home 暂停，返回应用继续，点「返回」退出。
+- 首次使用这两个入口时会把 Debian 的 GLVND、Mesa 25.0.7、LLVM 19 等解压到应用私有 cache/gl-libs。两个入口共用约 212 MiB 缓存。驱动环境限定在测试子进程，普通终端尚未配置该环境。APK 内的 Zink 附加包约 66 MiB。
+
+目标机没有常规 DRM 渲染节点。窗口探针专用的 `egl-kgsl.so` 在子进程内拦截 getenv，仅对来自 libEGL_mesa 的 LIBGL_ALWAYS_SOFTWARE 查询返回 true，允许该版本的 EGL 初始化无 DRM 的 Kopper 路径。Gallium 保持硬件设备选择。全局设置同名变量会改变 Zink 的 Vulkan 设备选择。该适配依赖当前 Mesa 的实现和库名，升级时需重新验证。详见 [移植记录](Celestia-Estoile-Plan.md)。
+
+以下脚本会冷启动应用，运行前先保存终端工作。第二个脚本需要 Pillow 和目标平板的默认横屏布局。
+
+```sh
+python3 tests/device.py "$ANDROID_SERIAL" --zink --runs 2
+python3 tests/present.py "$ANDROID_SERIAL" --zink
+```
+
 ## 在 x86-64 Linux 上构建
 
 已使用 Fedora 44、JDK 25、Gradle 9.1.0、AGP 9.0.1、Android SDK 36 和 Build Tools 36.0.0。需要 Python 3、glslc、skopeo、curl、gpgv、GNU tar、xz、binutils、Debian archive keyring 以及交叉编译器的宿主动态库依赖。设置 ANDROID_HOME。若密钥环不在 /usr/share/keyrings 下，设置 DEBIAN_KEYRING 指向可信 Debian archive keyring。
@@ -65,6 +80,7 @@ python3 tests/device.py "$ANDROID_SERIAL" --gpu --runs 3
 python3 tools/fetch.py
 tools/prepare-base.sh
 tools/prepare-gpu.sh
+tools/prepare-zink.sh
 ./gradlew :app:assembleDebug
 ```
 
@@ -90,6 +106,10 @@ QEMU_AARCH64="$PWD/build/usr/bin/qemu-aarch64" tools/verify.sh
 - Gradle Wrapper 沿用 Celestia-Slate 的 9.1.0 配置。Debian 二进制来自官方 trixie 主仓库。调试包用于本地验证，公开分发前还需整理对应源码与各包授权。
 
 ## DBY2-W00 真机验证记录
+
+### 0.8.0-dev
+
+2026-12-18，调试 APK SHA256 为 `46863cb4782482c7666205e7b15a3c57fba4e23bd2fc378b37c5821ee4ac4bf7`。DBY2-W00 返回 EGL 1.5、OpenGL 4.6 Core、GLSL 4.60，渲染器为 `zink Vulkan 1.3(Turnip Adreno (TM) 660 (MESA_TURNIP))`。两次离屏冷启动均通过三帧独立比对，每次 196608 像素。两次 EGL 窗口测试均检查到 481 次交换并通过截图变化、后台恢复和退出清理。120 Hz 下约 0.95 秒的短采样为 42.1 和 45.2 FPS，P95 帧间隔分别为 33.34 和 41.66 毫秒。清除调试时的重复库后再次通过离屏校验和两次窗口回归，采样为 43.8 和 41.8 FPS。动画和缓冲区路径都与专用 Vulkan 探针不同。原有 Debian、Turnip、两种 Vulkan 动画和准星测试也通过。
 
 ### 0.7.0-dev
 

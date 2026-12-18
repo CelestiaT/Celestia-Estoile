@@ -10,12 +10,15 @@
 #include <string.h>
 
 #define ABGR8888 0x34324241u
+#define XBGR8888 0x34324258u
+#define ARGB8888 0x34325241u
+#define XRGB8888 0x34325258u
 #define ARGS struct wl_client *client, struct wl_resource *resource
 #define ERROR(type) ZWP_LINUX_BUFFER_PARAMS_V1_ERROR_##type
 
 struct plane {
     int fd, used, slot;
-    uint32_t stride, offset;
+    uint32_t stride, offset, format;
     size_t length;
     void *base;
 };
@@ -57,8 +60,18 @@ int copy_dma(struct wl_resource *buffer, void *pixels) {
     if (!wl_resource_instance_of(buffer, &wl_buffer_interface, &buffer_ops)) return -1;
     struct plane *p = wl_resource_get_user_data(buffer);
     if (sync_read(p->fd, DMA_BUF_SYNC_START)) return -1;
-    for (int y = 0; y < height; y++)
-        memcpy((char *)pixels + y*width*4, (char *)p->base + p->offset + y*p->stride, width*4);
+    for (int y = 0; y < height; y++) {
+        uint32_t *out = (uint32_t *)pixels + y*width;
+        const uint32_t *src = (const uint32_t *)((char *)p->base + p->offset + y*p->stride);
+        if (p->format == ABGR8888 || p->format == XBGR8888) {
+            memcpy(out,src,width*4);
+        } else {
+            for (int x = 0; x < width; x++) {
+                uint32_t v = src[x];
+                out[x] = 0xff000000u | ((v & 255) << 16) | (v & 0xff00) | ((v >> 16) & 255);
+            }
+        }
+    }
     return sync_read(p->fd, DMA_BUF_SYNC_END);
 }
 
@@ -86,15 +99,17 @@ static void make_buffer(ARGS, uint32_t id, int w, int h, uint32_t format, uint32
     if (p->used) error = ERROR(ALREADY_USED);
     else if (p->fd < 0) error = ERROR(INCOMPLETE);
     else if (w != width || h != height) error = ERROR(INVALID_DIMENSIONS);
-    else if (format != ABGR8888 || flags) error = ERROR(INVALID_FORMAT);
+    else if (flags || (format != ABGR8888 && (count || (format != XBGR8888 &&
+             format != ARGB8888 && format != XRGB8888)))) error = ERROR(INVALID_FORMAT);
     if (error >= 0) {
         wl_resource_post_error(resource, error, "unsupported buffer parameters");
         return;
     }
     p->used = 1;
+    p->format = format;
     uint64_t end = p->offset + (uint64_t)(h-1)*p->stride + w*4;
     off_t bytes = lseek(p->fd, 0, SEEK_END);
-    if (bytes < 0 || end > (uint64_t)bytes || end > 64*1024*1024 || p->stride < (unsigned)w*4) {
+    if ((p->offset | p->stride) % 4 || bytes < 0 || end > (uint64_t)bytes || end > 64*1024*1024 || p->stride < (unsigned)w*4) {
         wl_resource_post_error(resource, ERROR(OUT_OF_BOUNDS), "plane outside allocation");
         return;
     }
@@ -152,8 +167,11 @@ static void bind_dma(struct wl_client *c, void *data, uint32_t version, uint32_t
     struct wl_resource *r = wl_resource_create(c, &zwp_linux_dmabuf_v1_interface, version, id);
     if (!r) { wl_client_post_no_memory(c); return; }
     wl_resource_set_implementation(r, &ops, NULL, NULL);
-    if (version >= 3) zwp_linux_dmabuf_v1_send_modifier(r, ABGR8888, 0, 0);
-    else zwp_linux_dmabuf_v1_send_format(r, ABGR8888);
+    const uint32_t formats[] = {ABGR8888, XBGR8888, ARGB8888, XRGB8888};
+    for (int i = 0; i < (count ? 1 : 4); i++) {
+        if (version >= 3) zwp_linux_dmabuf_v1_send_modifier(r, formats[i], 0, 0);
+        else zwp_linux_dmabuf_v1_send_format(r, formats[i]);
+    }
 }
 int publish_dma(struct wl_display *display, int w, int h, struct wl_client **client) {
     width = w; height = h; owner = client; count = 0;

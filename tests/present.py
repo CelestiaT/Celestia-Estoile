@@ -56,13 +56,26 @@ def progress(pool, previous):
     raise RuntimeError(log[-700:])
 
 
+def zink_progress(previous):
+    for _ in range(65):
+        log = shell('run-as', APP, 'cat', 'cache/glwindow/client.log')
+        swaps = re.findall(r'eglSwapBuffers (\d+)', log)
+        if swaps and int(swaps[-1]) > previous:
+            for marker in ('Renderer: zink', 'Adreno (TM) 660', 'Turnip loaded · /dev/kgsl-3d0 open',
+                           'OpenGL RGBA8 matched 3 x 65536', 'Window 1280 x 800'):
+                assert marker in log, log[-600:]
+            return int(swaps[-1])
+        time.sleep(.2)
+    raise RuntimeError(log[-700:])
+
+
 def snapshot():
     focus()
     png = subprocess.check_output(ADB + ['exec-out', 'screencap', '-p'], timeout=15)
     image = Image.open(io.BytesIO(png)).convert('RGB')
     assert image.size == (2800, 1840)
     result = image.crop((72, 180, 2728, 1840)).resize((256, 160))
-    assert max(ImageStat.Stat(result).stddev) > 20, 'missing wave pattern'
+    assert max(ImageStat.Stat(result).stddev) > (10 if zink else 20), 'missing wave pattern'
     return result
 
 
@@ -83,10 +96,15 @@ def bench():
 
 shell('am', 'force-stop', APP)
 shell(*LAUNCH)
-for pool in (False, True, True):
+zink = '--zink' in sys.argv
+client_log = 'cache/glwindow/client.log' if zink else 'cache/present/client.log'
+for pool in ((False, False) if zink else (False, True, True)):
     time.sleep(.7)
-    start('共享显存动画' if pool else 'DMA-BUF 动画')
-    progress(pool, 0)
+    start('EGL 窗口' if zink else '共享显存动画' if pool else 'DMA-BUF 动画')
+    if zink:
+        zink_progress(1)
+    else:
+        progress(pool, 0)
     first = snapshot()
     bench()
     second = snapshot()
@@ -94,18 +112,19 @@ for pool in (False, True, True):
     focus()
     shell('input', 'keyevent', 'HOME')
     time.sleep(.9)
-    paused = shell('run-as', APP, 'tail', '-1', 'cache/present/client.log')
+    paused = shell('run-as', APP, 'tail', '-1', client_log)
     time.sleep(.6)
-    assert paused == shell('run-as', APP, 'tail', '-1', 'cache/present/client.log')
+    assert paused == shell('run-as', APP, 'tail', '-1', client_log)
     shell(*LAUNCH)
     time.sleep(.7)
     focus()
-    total = progress(pool, int(paused.split()[1]))
+    previous = int(paused.split()[1])
+    total = zink_progress(previous) if zink else progress(pool, previous)
     snapshot()
     focus()
     shell('input', 'keyevent', 'BACK')
     time.sleep(.7)
     focus('Main')
     shell('run-as', APP, 'test', '!', '-e', 'files/trixie/run/estoile/wayland-0')
-    print(f'{"AHB" if pool else "linear copy"}: {total} callbacks, buffer reuse, resume and teardown passed',
-          flush=True)
+    label = 'Zink EGL swaps' if zink else 'AHB callbacks' if pool else 'linear copy callbacks'
+    print(f'{total} {label}, animation, resume and teardown passed', flush=True)

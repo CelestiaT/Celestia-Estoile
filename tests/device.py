@@ -47,18 +47,31 @@ def check_direct():
 
 def test():
     adb('shell', 'am', 'start', '-S', '-W', '-n', APP + '/.MainActivity')
-    label = 'adreno 660' if options.gpu else 'debian 13'
+    label = 'opengl' if options.zink else 'adreno 660' if options.gpu else 'debian 13'
     button = next((n for n in screen() if n['class'] == 'android.widget.Button'
                    and label in n['text'].lower() and n['enabled'] == 'true'), None)
     if not button or APP not in adb('shell', 'dumpsys window | grep mCurrentFocus'):
         raise RuntimeError('Probe button or focus missing')
     x1, y1, x2, y2 = map(int, re.findall(r'\d+', button['bounds']))
     adb('shell', 'input', 'tap', str((x1 + x2)//2), str((y1 + y2)//2))
-    deadline = time.monotonic() + (85 if options.gpu else 30)
+    deadline = time.monotonic() + (85 if options.gpu or options.zink else 30)
     while time.monotonic() < deadline:
         result = '\n'.join(n['text'] for n in screen())
         if '失败' in result:
             raise RuntimeError(result)
+        if options.zink and 'Zink 验证通过' in result:
+            for marker in ('Renderer: zink', 'Adreno (TM) 660', 'Turnip loaded · /dev/kgsl-3d0 open',
+                           'OpenGL RGBA8 matched 3 x 65536'):
+                if marker not in result:
+                    raise RuntimeError(result)
+            data = subprocess.check_output(['adb', '-s', options.serial, 'exec-out', 'run-as', APP,
+                                            'cat', 'cache/zink/gl.rgba'], timeout=15)
+            expected = bytes(channel for phase in (0, 85, 170)
+                             for y in range(256) for x in range(256)
+                             for channel in (x, y, x ^ y ^ phase, 255))
+            if data != expected:
+                raise RuntimeError('Independent Zink readback mismatch')
+            return
         if options.gpu and 'GPU 离屏绘制通过' in result:
             for marker in ('Adreno (TM) 660', 'KGSL: /dev/kgsl-3d0',
                            '65536 / 65536 pixels matched', 'all rows matched', 'Android DMA-BUF matched · AHB',
@@ -89,9 +102,13 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('serial')
     parser.add_argument('--runs', type=int, default=1)
-    parser.add_argument('--gpu', action='store_true', help='check Vulkan, DMA-BUF and raw pixels')
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument('--zink', action='store_true', help='check desktop OpenGL and three RGBA frames')
+    group.add_argument('--gpu', action='store_true', help='check Vulkan, DMA-BUF and raw pixels')
     options = parser.parse_args()
     for i in range(options.runs):
         test()
         checks = 'Turnip, DMA-BUF and three 1280x800 direct AHB frames' if options.gpu else 'Debian, IPC and KGSL open'
+        if options.zink:
+            checks = 'Zink, Turnip, KGSL and all 196608 OpenGL pixels'
         print(f'Cold start {i+1}: {checks} passed', flush=True)

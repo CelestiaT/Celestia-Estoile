@@ -11,8 +11,8 @@ import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
 
 object GpuProbe {
-    fun extract(context: Context, dir: File) {
-        ZipInputStream(context.assets.open("vulkan.zip").buffered()).use { zip ->
+    fun extract(context: Context, dir: File, asset: String = "vulkan.zip") {
+        ZipInputStream(context.assets.open(asset).buffered()).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
                 if ('/' in entry.name) continue
