@@ -9,6 +9,8 @@ python3 - "$apk" <<'PY'
 import io, ssl, sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as apk:
     assert 'lib/arm64-v8a/libddexec.so' in apk.namelist()
+    for name in ("Sky.qml", "DesktopSky.qml", "session.conf", "sky.desktop", "layout.js", "favorite.sh"):
+        assert apk.read("assets/plasma/" + name), name
     for path in ("lib/arm64-v8a/libffi.so", "lib/arm64-v8a/libwayland-server.so",
                  "lib/arm64-v8a/libestoiledma.so", "lib/arm64-v8a/libestoilewayland.so", "assets/wayland/target", "assets/wayland/libestoile-pen.so",
                  "assets/wayland/libwayland-client.so.0", "assets/wayland/libffi.so.8"):

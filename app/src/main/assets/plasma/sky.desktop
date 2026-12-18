@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=天光
+Name[en]=Sky
+GenericName=Qt Quick
+Exec=/usr/lib/qt6/bin/qml /usr/local/share/estoile/DesktopSky.qml
+Icon=weather-clear-night
+Terminal=false
+Categories=Utility;Qt;
+StartupNotify=false

@@ -200,3 +200,11 @@ M3a 交付时先提供可复现构建命令、镜像清单、安装与回退说�
 宿主临时 Debian 基础层通过 dpkg --audit 和 apt-get check。tools/desktop-check.sh 用基础层内的 ARM64 APT 对签名索引进行离线模拟，未配置完整 Plasma 系统。此快照下首屏方案新增 710 个包，下载 333.9 MiB，包声明安装量 1301.5 MiB，尚未计入基础层、缓存、脚本生成文件和升级暂存。M3a 的运行文件扩展不应作为完整系统的 dpkg 数据库使用。
 
 M3b 首先根据 build/plasma-packages.txt 在独立构建目录配置 ARM64 桌面，保留真实软件包状态。重点检查 systemd-sysv、D-Bus、udev、XWayland 与桌面维护脚本，区分包依赖与实际运行服务，避免在 Android 会话中启动系统 init 或重复启动 KWin。完成包配置后重新执行审计，检查 Qt/KWin 私有 ABI、D-Bus 服务激活和 KService 菜单缓存。随后验证 plasmashell、面板、应用菜单及从菜单启动天光。当前尚无 Plasma 首屏或 GPU 桌面性能结论。
+
+## 17. M3b 真机桌面与待验收项
+
+0.12.0-dev 在 DBY2-W00 的应用 UID 下原生运行 Debian 13 ARM64 的 Plasma 6.3.6。构建机缺少 ARM64 子进程执行支持，因此主机负责验证索引和准备包，平板的独立暂存目录负责运行维护脚本。基础层加 711 个包共 789 个，含安装包约占 1.5 GiB。首次配置时 NativeGuest 跳过 systemd-sysusers，手动补齐 messagebus 和 polkitd 后完成配置，dpkg --audit 无输出，apt-get check 通过。安装脚本已改为提前准备账户，尚未在空目录重跑整套安装。
+
+Android 负责外层 wayland-0 和进程生命周期。会话私有 D-Bus 提供服务激活，KWin 创建 wayland-1。确认 KWin 响应后更新 KService 索引，启动活动管理器、kded6 和 plasmashell。缺失的 MIME 缓存在启动时补建。首次布局包含壁纸、底部面板、启动器、任务栏、时钟和显示桌面。用户配置和收藏保留在独立 HOME。未启动系统 init、系统总线、XWayland 或 PipeWire 服务。
+
+干净构建及真机调试测试通过。检查同一总线上的四个服务，采集桌面、收藏、所有应用、天光夜景和白昼、返回桌面六张画面，检查退出后的套接字和进程。当前使用 QPainter 和 Qt Quick 软件后端，尚无 GPU 桌面性能结论。待解锁后验证 Android 实际显示、触摸目标、切后台恢复和重开。M3c 将继续验证 Dolphin、Konsole、Kate 之间的中文文件读写及布局持久化。

@@ -7,11 +7,27 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
-/** Test-only Debian tree. Start each child separately so the Android worker owns its lifetime. */
-internal class KWinSession(private val context: Context, private val quick: Boolean) : AutoCloseable {
-    private val root = if (quick) QuickImage.prepare(context) else File(context.cacheDir, "kwroot")
-    private val clientName = if (quick) "estoile-quick" else "estoile-target"
-    private val logs = File(context.cacheDir, if (quick) "quick" else "kwin").apply { mkdirs() }
+/** Supervise the nested compositor and its clients on the Wayland worker. */
+internal class KWinSession(
+    private val context: Context,
+    private val quick: Boolean,
+    private val plasma: Boolean
+) : AutoCloseable {
+    private val root = when {
+        plasma -> PlasmaProfile.root(context)
+        quick -> QuickImage.prepare(context)
+        else -> File(context.cacheDir, "kwroot")
+    }
+    private val clientName = when {
+        plasma -> "plasmashell"
+        quick -> "estoile-quick"
+        else -> "estoile-target"
+    }
+    private val logs = File(context.cacheDir, when {
+        plasma -> "plasma"
+        quick -> "quick"
+        else -> "kwin"
+    }).apply { mkdirs() }
     private val run = File(root, "run/estoile")
     private val lib = File(root, "usr/lib/aarch64-linux-gnu")
     private val graphics by lazy { ZinkProbe.libraries(context) }
@@ -47,6 +63,10 @@ internal class KWinSession(private val context: Context, private val quick: Bool
         }
     }
 
+    private var support: Process? = null
+    private var activities: Process? = null
+    private var favorites: Process? = null
+    private var index: Process? = null
     private var inner: Process? = null
     private var bus: Process? = null
 
@@ -54,15 +74,16 @@ internal class KWinSession(private val context: Context, private val quick: Bool
         for (name in listOf(clientName, "kwin_wayland", "dbus-send", "dbus-daemon", "support"))
             File(logs, "$name.log").writeText("")
         shell // Install the separate base before unpacking KWin.
+        if (plasma) PlasmaProfile.prepare(context, root)
         val stamp = File(root, ".kwin-version")
         val apk = context.applicationInfo.sourceDir
-        if (!quick && (!stamp.isFile || stamp.readText() != apk)) {
+        if (!quick && !plasma && (!stamp.isFile || stamp.readText() != apk)) {
             QuickImage.unpack(root, context.assets.open("kwin.zip"))
             stamp.writeText(apk)
         }
         val module = File(lib, "libestoile-pen.so")
         context.assets.open("wayland/libestoile-pen.so").use { src -> module.outputStream().use { src.copyTo(it) } }
-        if (!quick) {
+        if (!quick && !plasma) {
             val client = File(root, "usr/bin/estoile-target")
             context.assets.open("wayland/target").use { src -> client.outputStream().use { src.copyTo(it) } }
             check(client.setExecutable(true, true))
@@ -75,11 +96,13 @@ internal class KWinSession(private val context: Context, private val quick: Bool
     }
 
     private fun launch(name: String, vararg args: String, report: String = name): Process {
-        val exe = File(root,"usr/bin/$name")
+        val guestPath = if (name == "kactivitymanagerd") "/usr/lib/aarch64-linux-gnu/libexec/$name" else "/usr/bin/$name"
+        val exe = File(root, guestPath.removePrefix("/"))
         val ld = File(lib,"ld-linux-aarch64.so.1")
         val exec = File(context.applicationInfo.nativeLibraryDir, "libddexec.so")
+        val libraries = if (plasma) "$lib:$lib/libproxy:$root/usr/lib" else "$graphics:$lib:$lib/libproxy:$root/usr/lib"
         val pb = ProcessBuilder(exec.path, ld.path, ld.path, "--library-path",
-            "$graphics:$lib:$lib/libproxy:$root/usr/lib", "--argv0", "/usr/bin/$name", exe.path, *args)
+            libraries, "--argv0", guestPath, exe.path, *args)
         pb.directory(File(shell.cwd)).redirectErrorStream(true).redirectOutput(File(logs,"$report.log"))
         pb.environment().apply {
             clear()
@@ -97,7 +120,25 @@ internal class KWinSession(private val context: Context, private val quick: Bool
             put("KWIN_USE_OVERLAYS","0")
             put("KWIN_FORCE_SW_CURSOR","1")
             put("QT_QUICK_BACKEND","software")
-            put("WAYLAND_DISPLAY", if (name == clientName) "wayland-1" else "wayland-0")
+            // The bus must also give activated services the inner display.
+            put("WAYLAND_DISPLAY", if (name == "kwin_wayland") "wayland-0" else "wayland-1")
+            if (plasma) {
+                put("KDE_DEBUG", "1")
+                put("LD_LIBRARY_PATH", "/usr/lib/aarch64-linux-gnu/libproxy")
+                put("XDG_DATA_DIRS", "/usr/local/share:/usr/share")
+                put("XDG_MENU_PREFIX", "plasma-")
+                put("XDG_CONFIG_DIRS", "/etc/xdg")
+                put("XDG_SESSION_DESKTOP", "KDE")
+                put("DESKTOP_SESSION", "plasma")
+                put("XCURSOR_THEME", "breeze_cursors")
+                put("QT_WAYLAND_DISABLE_HW_INTEGRATION", "1")
+                put("KDE_FORK_SLAVES", "1")
+                if (name != "kwin_wayland") {
+                    put("QT_QPA_PLATFORM", "wayland")
+                    put("QT_PLUGIN_PATH", "/usr/lib/aarch64-linux-gnu/qt6/plugins")
+                    put("QML_IMPORT_PATH", "/usr/lib/aarch64-linux-gnu/qt6/qml")
+                }
+            }
             if (name == "estoile-quick") {
                 val qt = "/usr/lib/aarch64-linux-gnu/qt6"
                 put("QT_QPA_PLATFORM", "wayland")
@@ -117,6 +158,13 @@ internal class KWinSession(private val context: Context, private val quick: Bool
 
     fun run(render: (Process, File) -> Unit) {
         prepare()
+        // NativeGuest skips MIME postinst triggers. Build the cache directly
+        // in this private tree so KService can resolve desktop entries.
+        if (plasma && !File(root, "usr/share/mime/mime.cache").isFile) {
+            val mime = launch("update-mime-database", "/usr/share/mime")
+            check(mime.waitFor(30, TimeUnit.SECONDS) && mime.exitValue() == 0 &&
+                File(root, "usr/share/mime/mime.cache").isFile) { "MIME 索引失败" }
+        }
         bus = launch("dbus-daemon","--nofork","--config-file=/etc/estoile-session.conf")
         for (i in 0..150) {
             if (File(run,"bus").exists() || bus?.isAlive != true) break
@@ -145,15 +193,46 @@ internal class KWinSession(private val context: Context, private val quick: Bool
     }
 
     fun requestSupportInfo() {
-        launch("dbus-send", "--session", "--print-reply", "--reply-timeout=5000",
+        support = launch("dbus-send", "--session", "--print-reply", "--reply-timeout=5000",
             "--dest=org.kde.KWin", "/KWin", "org.kde.KWin.supportInformation", report = "support")
+    }
+
+    internal fun sessionNames(): String {
+        val probe = launch("dbus-send", "--session", "--print-reply", "--dest=org.freedesktop.DBus",
+            "/org/freedesktop/DBus", "org.freedesktop.DBus.ListNames", report = "names")
+        check(probe.waitFor(3, TimeUnit.SECONDS) && probe.exitValue() == 0)
+        return File(logs, "names.log").readText()
     }
 
     fun tick() {
         penError?.let { throw it }
         check(bus?.isAlive == true) { "D-Bus 已退出" }
         if (inner == null && File(run,"wayland-1").exists()) {
-            inner = if (quick) launch(clientName, "/usr/share/estoile/Sky.qml") else launch(clientName)
+            if (plasma) {
+                val probe = support ?: return
+                if (probe.isAlive) return
+                check(probe.exitValue() == 0) { "KWin D-Bus 未就绪" }
+                val builder = index
+                if (builder == null) {
+                    index = launch("kbuildsycoca6")
+                    return
+                }
+                if (builder.isAlive) return
+                check(builder.exitValue() == 0) { "KDE 菜单索引失败" }
+                if (activities == null) {
+                    activities = launch("kactivitymanagerd")
+                    launch("kded6")
+                }
+                if (favorites == null) {
+                    favorites = launch("bash", "/usr/local/share/estoile/favorite.sh", report = "favorite")
+                    return
+                }
+                if (favorites?.isAlive == true) return
+                // A missing favorite should not prevent using All Applications.
+                inner = launch(clientName, "--no-respawn")
+            } else {
+                inner = if (quick) launch(clientName, "/usr/share/estoile/Sky.qml") else launch(clientName)
+            }
         }
         check(inner?.isAlive != false) { "内层客户端退出 · " + File(logs,"$clientName.log").readText().takeLast(120) }
     }

@@ -56,3 +56,8 @@ guest apt-get -s --no-install-recommends install plasma-workspace plasma-desktop
 grep '^Inst plasma-workspace ' "$tmp/simulation"
 cp "$tmp/simulation" build/plasma-apt.txt
 python3 tools/plasma-manifest.py
+{
+    awk '{print $1,$2,$3}' build/plasma-packages.txt
+    grep '^qml-qt6 ' desktop/quick.lock
+} >build/plasma.lock
+diff -u desktop/plasma.lock build/plasma.lock

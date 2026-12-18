@@ -99,6 +99,14 @@ class MainActivity : Activity() {
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
             }
         })
+        panel.addView(Button(this).apply {
+            text = "Plasma 6 · 桌面"
+            setOnClickListener {
+                startActivity(android.content.Intent(this@MainActivity, WaylandActivity::class.java)
+                    .putExtra("kwin", true).putExtra("plasma", true)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            }
+        })
         val log = label("",14f)
         val preview = ImageView(this).apply {
             visibility = View.GONE

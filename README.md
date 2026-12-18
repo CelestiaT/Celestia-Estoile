@@ -1,6 +1,6 @@
 # Celestia-Estoile
 
-面向 Snapdragon 888 / Adreno 660 的横屏 Debian 13 桌面移植。当前版本 0.11.0-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制、DMA-BUF 跨进程传递、Turnip 直接渲染到 Android HardwareBuffer、Wayland 单窗口输入、linux-dmabuf 连续呈现、Zink 桌面 OpenGL 窗口、嵌套 KWin 6 和 Qt Quick 中文窗口。Plasma Shell 尚未集成。详见 [移植计划](Celestia-Estoile-Plan.md)。
+面向 Snapdragon 888 / Adreno 660 的横屏 Debian 13 桌面移植。当前版本 0.12.0-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制、DMA-BUF 跨进程传递、Turnip 直接渲染到 Android HardwareBuffer、Wayland 单窗口输入、linux-dmabuf 连续呈现、Zink 桌面 OpenGL 窗口、嵌套 KWin 6 和 Qt Quick 中文窗口。现已在应用私有目录运行 Plasma 6 Wayland 桌面并从启动器打开「天光」。详见 [移植计划](Celestia-Estoile-Plan.md)。
 
 当前进度见 [M3 Plasma 6 桌面实施计划](Celestia-Estoile-Plan.md#15-m3-plasma-6-桌面实施计划)。
 
@@ -124,6 +124,23 @@ QEMU_AARCH64="$PWD/build/usr/bin/qemu-aarch64" tools/desktop-check.sh
 
 该脚本在临时目录展开基础层，通过镜像内的 Debian 密钥环验证本地 trixie InRelease 和 arm64 索引摘要。运行 dpkg 审计、APT 依赖检查和无推荐包的模拟安装。输出 build/plasma-apt.txt 与 build/plasma-packages.txt，后者每行依次为包名、SHA256、仓库路径和版本。仅使用主仓库本地快照，结果用于容量和依赖分析，不含后续安全更新，也未执行桌面包的维护脚本。
 
+## M3b · Plasma 6 桌面
+
+目标平板已部署。横屏点「Plasma 6 · 桌面」，等待底部面板出现。点左下角启动器，在 Favorites 或 All Applications 中选择「天光」，点「切换至白昼」，再点右上角「返回桌面」。当前菜单为英文。用 Android 返回键退出会话，原终端与 M3a 入口仍可独立使用。
+
+新设备须先按下节构建 debug APK，平板预留至少 3 GiB 空间。以下命令从仓库根目录执行，SERIAL 为 adb devices 中的设备序列号。
+
+```sh
+adb -s "$SERIAL" install -r app/build/outputs/apk/debug/app-debug.apk
+tools/prepare-plasma.sh
+tools/install-plasma.sh "$SERIAL"
+python3 tests/plasma.py "$SERIAL"
+```
+
+- APK 不内置完整桌面。prepare 按 desktop/plasma.lock 下载和校验 711 个包，包含模拟安装清单及 qml-qt6。前述 desktop-check.sh 可根据签名索引重新生成清单并比对。仓库更新后若旧版本不可用，需保留缓存或重新核对快照。
+- install 通过调试版 run-as 将基础层及包传入 files/m3/plasma-v1.installing，由平板原生 ARM64 Debian 在 NativeGuest 内离线配置。维护身份只在来宾中模拟 root。通过 dpkg 审计和 APT 检查后，创建相对链接 files/m3/plasma-v1，保持内部绝对链接指向的物理目录稳定。已启用时脚本拒绝覆盖。桌面 HOME 在该目录下的 home/celestia，与普通终端隔离。
+- 回归脚本依赖 Python Pillow，会重启应用。默认布局下向应用内部 Wayland 注入触摸，检查 D-Bus 服务、菜单、昼夜画面差异、返回桌面及套接字清理。六张 1280 × 800 PNG 写入 build/plasma-*.png。日志位于应用私有 cache/plasma。
+
 ## 在 x86-64 Linux 上构建
 
 已使用 Fedora 44、JDK 25、Gradle 9.1.0、AGP 9.0.1、Android SDK 36 和 Build Tools 36.0.0。需要 Python 3、wayland-scanner、glslc、skopeo、curl、gpgv、GNU tar、xz、binutils、Debian archive keyring 以及交叉编译器的宿主动态库依赖。设置 ANDROID_HOME。若密钥环不在 /usr/share/keyrings 下，设置 DEBIAN_KEYRING 指向可信 Debian archive keyring。
@@ -160,6 +177,10 @@ QEMU_AARCH64="$PWD/build/usr/bin/qemu-aarch64" tools/verify.sh
 - Gradle Wrapper 沿用 Celestia-Slate 的 9.1.0 配置。Debian 二进制来自官方 trixie 主仓库。调试包用于本地验证，公开分发前还需整理对应源码与各包授权。
 
 ## DBY2-W00 真机验证记录
+
+### 0.12.0-dev
+
+2026-12-18，调试 APK SHA256 为 `5fd7e69ba91eda243e0a79e761322ea98cfa6fc033f122ade9047bb9b485dbe2`。DBY2-W00 上完成 Plasma 6.3.6 首屏、Kickoff 启动天光和返回桌面回归。KWin 使用 QPainter，Qt Quick 使用软件渲染。直接采集应用内合成帧，Android 前后台切换和真实触控待测。
 
 ### 0.11.0-dev
 

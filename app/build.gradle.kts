@@ -9,8 +9,8 @@ android {
         applicationId = "org.celestia.estoile"
         minSdk = 28
         targetSdk = 36
-        versionCode = 12
-        versionName = "0.11.0-dev"
+        versionCode = 13
+        versionName = "0.12.0-dev"
         ndk { abiFilters += "arm64-v8a" }
     }
     packaging.jniLibs {
@@ -22,6 +22,7 @@ android {
         assets.directories.add("build/base")
         assets.directories.add("build/desktop")
         assets.directories.add("build/quick-manifest")
+        assets.directories.add("build/plasma-assets")
         assets.directories.add("build/graphics")
         assets.directories.add("build/wayland/assets")
         jniLibs.directories.add("build/wayland/jniLibs")
@@ -90,3 +91,9 @@ val prepareQuick by tasks.registering(Exec::class) {
     commandLine("python3", "tools/quick.py")
 }
 tasks.named("preBuild") { dependsOn(prepareQuick) }
+
+val preparePlasma by tasks.registering(Copy::class) {
+    from(rootProject.file("desktop/Sky.qml"))
+    into(layout.buildDirectory.dir("plasma-assets/plasma"))
+}
+tasks.named("preBuild") { dependsOn(preparePlasma) }
