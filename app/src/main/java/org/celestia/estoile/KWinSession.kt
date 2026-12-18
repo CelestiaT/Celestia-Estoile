@@ -11,7 +11,8 @@ import java.util.concurrent.TimeUnit
 internal class KWinSession(
     private val context: Context,
     private val quick: Boolean,
-    private val plasma: Boolean
+    private val plasma: Boolean,
+    private val width: Int
 ) : AutoCloseable {
     private val root = when {
         plasma -> PlasmaProfile.root(context)
@@ -95,12 +96,16 @@ internal class KWinSession(
         listOf("bus","wayland-1").forEach { File(run,it).delete() }
     }
 
-    private fun launch(name: String, vararg args: String, report: String = name): Process {
-        val guestPath = if (name == "kactivitymanagerd") "/usr/lib/aarch64-linux-gnu/libexec/$name" else "/usr/bin/$name"
+    internal fun launch(name: String, vararg args: String, report: String = name): Process {
+        val guestPath = when (name) {
+            "kactivitymanagerd" -> "/usr/lib/aarch64-linux-gnu/libexec/$name"
+            "firefox-esr" -> "/usr/lib/firefox-esr/firefox-esr"
+            else -> "/usr/bin/$name"
+        }
         val exe = File(root, guestPath.removePrefix("/"))
         val ld = File(lib,"ld-linux-aarch64.so.1")
         val exec = File(context.applicationInfo.nativeLibraryDir, "libddexec.so")
-        val libraries = if (plasma) "$lib:$lib/libproxy:$root/usr/lib" else "$graphics:$lib:$lib/libproxy:$root/usr/lib"
+        val libraries = if (plasma) "$lib:$lib/libproxy:$lib/pulseaudio:$root/usr/lib" else "$graphics:$lib:$lib/libproxy:$root/usr/lib"
         val pb = ProcessBuilder(exec.path, ld.path, ld.path, "--library-path",
             libraries, "--argv0", guestPath, exe.path, *args)
         pb.directory(File(shell.cwd)).redirectErrorStream(true).redirectOutput(File(logs,"$report.log"))
@@ -124,7 +129,8 @@ internal class KWinSession(
             put("WAYLAND_DISPLAY", if (name == "kwin_wayland") "wayland-0" else "wayland-1")
             if (plasma) {
                 put("KDE_DEBUG", "1")
-                put("LD_LIBRARY_PATH", "/usr/lib/aarch64-linux-gnu/libproxy")
+                put("MOZ_ENABLE_WAYLAND", "1")
+                put("LD_LIBRARY_PATH", "/usr/lib/aarch64-linux-gnu/libproxy:/usr/lib/aarch64-linux-gnu/pulseaudio")
                 put("XDG_DATA_DIRS", "/usr/local/share:/usr/share")
                 put("XDG_MENU_PREFIX", "plasma-")
                 put("XDG_CONFIG_DIRS", "/etc/xdg")
@@ -181,9 +187,10 @@ internal class KWinSession(
         ParcelFileDescriptor.open(File("/dev/null"), ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
             val bridge = WaylandBridge
             try {
-                check(bridge.open("$run/wayland-0",1280,800,fd.fd) == 0)
+                val height = width * 5 / 8
+                check(bridge.open("$run/wayland-0",width,height,fd.fd) == 0)
                 val kwin = launch("kwin_wayland","--wayland-display","wayland-0","--socket","wayland-1",
-                    "--width","1280","--height","800","--no-lockscreen","--no-global-shortcuts")
+                    "--width",width.toString(),"--height",height.toString(),"--no-lockscreen","--no-global-shortcuts")
                 render(kwin, File(logs,"kwin_wayland.log"))
             } finally {
                 close()

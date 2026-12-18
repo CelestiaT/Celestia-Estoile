@@ -33,7 +33,7 @@ internal class PenInput(private val send: (ByteArray) -> Unit) {
             .putFloat(tx).putFloat(ty).array())
     }
 
-    fun handle(e: MotionEvent, i: Int, area: Rect) {
+    fun handle(e: MotionEvent, i: Int, area: Rect, width: Int = 1280, height: Int = 800) {
         val phase = when (e.actionMasked) {
             MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> 0
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> 1
@@ -48,8 +48,8 @@ internal class PenInput(private val send: (ByteArray) -> Unit) {
             fun axis(a: Int) = if (current) e.getAxisValue(a, i) else e.getHistoricalAxisValue(a, i, h)
             sample(if (current) e.eventTime else e.getHistoricalEventTime(h),
                 if (!current && phase == 3) 2 else phase,
-                ((axis(MotionEvent.AXIS_X)-area.left)*1280/area.width()).coerceIn(0f,1279f),
-                ((axis(MotionEvent.AXIS_Y)-area.top)*800/area.height()).coerceIn(0f,799f),
+                ((axis(MotionEvent.AXIS_X)-area.left)*width/area.width()).coerceIn(0f,width-1f),
+                ((axis(MotionEvent.AXIS_Y)-area.top)*height/area.height()).coerceIn(0f,height-1f),
                 axis(MotionEvent.AXIS_PRESSURE), axis(MotionEvent.AXIS_TILT), axis(MotionEvent.AXIS_ORIENTATION))
         }
         if (phase == 3) leave()

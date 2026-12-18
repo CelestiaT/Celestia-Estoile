@@ -74,7 +74,19 @@ static void attach(ARGS, Resource *next, int32_t x, int32_t y) {
     buffer = next;
     if (buffer) wl_resource_add_destroy_listener(buffer, &gone);
 }
-static void damage(ARGS, int32_t x, int32_t y, int32_t w, int32_t h) {}
+// Both surface and buffer damage are in pixels at scale 1, normal transform.
+// The worker retains one Bitmap for the session. Always copy the first frame.
+static int left, right, upper, lower, have_frame;
+static void ignore_rect(ARGS, int32_t x, int32_t y, int32_t w, int32_t h) {}
+static void damage(ARGS, int32_t x, int32_t y, int32_t w, int32_t h) {
+    if (resource != surface || w <= 0 || h <= 0 || x >= width || y >= height) return;
+    int64_t x2 = (int64_t)x + w, y2 = (int64_t)y + h;
+    if (x2 <= 0 || y2 <= 0) return;
+    if (x < left) left = x < 0 ? 0 : x;
+    if (y < upper) upper = y < 0 ? 0 : y;
+    if (x2 > right) right = x2 > width ? width : (int)x2;
+    if (y2 > lower) lower = y2 > height ? height : (int)y2;
+}
 static void frame(ARGS, uint32_t id) {
     if (resource == cursor) {
         Resource *r = create(client,id,&wl_callback_interface,NULL,NULL);
@@ -136,9 +148,16 @@ static void commit(ARGS) {
                 const uint32_t *src = wl_shm_buffer_get_data(b);
                 uint32_t *restrict dst = out;
                 // Wayland XRGB8888 (little-endian BGRA) to Android RGBA_8888.
-                for (int i = 0; i < width*height; ++i) {
-                    uint32_t v = src[i];
-                    dst[i] = 0xff000000u | ((v & 255) << 16) | (v & 0xff00) | ((v >> 16) & 255);
+                if (!have_frame || left >= right || upper >= lower) {
+                    left = upper = 0;
+                    right = width;
+                    lower = height;
+                }
+                for (int y = upper; y < lower; ++y) {
+                    for (int i = y * width + left; i < y * width + right; ++i) {
+                        uint32_t v = src[i];
+                        dst[i] = 0xff000000u | ((v & 255) << 16) | (v & 0xff00) | ((v >> 16) & 255);
+                    }
                 }
                 wl_shm_buffer_end_access(b);
             }
@@ -156,6 +175,9 @@ static void commit(ARGS) {
             focused = 1;
         }
     }
+    if (dirty) have_frame = last_kind == 1;
+    left = width; upper = height;
+    right = lower = 0;
     if (callback) committed = 1;
 }
 static void region(ARGS, Resource *r) {}
@@ -167,7 +189,7 @@ static void transform(ARGS, int32_t value) {
     if (value != WL_OUTPUT_TRANSFORM_NORMAL)
         wl_resource_post_error(resource, WL_SURFACE_ERROR_INVALID_TRANSFORM, "fixed landscape");
 }
-static const struct wl_region_interface region_ops = { .destroy=destroy, .add=damage, .subtract=damage };
+static const struct wl_region_interface region_ops = { .destroy=destroy, .add=ignore_rect, .subtract=ignore_rect };
 static void make_region(ARGS, uint32_t id) {
     create(client,id,&wl_region_interface,&region_ops,NULL);
 }
@@ -191,7 +213,7 @@ static void toplevel(ARGS, uint32_t id) {
 }
 static void ack(ARGS, uint32_t value) { configured = serial && serial == value; }
 static const struct xdg_surface_interface xdg_ops = {
-    .destroy=destroy, .get_toplevel=toplevel, .ack_configure=ack, .set_window_geometry=damage
+    .destroy=destroy, .get_toplevel=toplevel, .ack_configure=ack, .set_window_geometry=ignore_rect
 };
 static void role(ARGS, uint32_t id, Resource *r) {
     if (r != surface) wl_client_post_implementation_error(client, "unknown surface");
@@ -243,7 +265,7 @@ JNI(close)(JNIEnv *e, jobject self) {
 }
 JNI(open)(JNIEnv *e, jobject self, jstring path, jint w, jint h, jint fd) {
     width = w; height = h; keyfd = fd;
-    serial = configured = focused = committed = 0;
+    serial = configured = focused = committed = have_frame = 0;
     gone.notify = forget;
     display = wl_display_create();
     if (!display || wl_display_init_shm(display) || !publish(&wl_compositor_interface) ||

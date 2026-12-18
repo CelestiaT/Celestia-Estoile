@@ -40,8 +40,8 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
     private val zink by lazy { intent.getBooleanExtra("zink", false) }
     private val pool by lazy { intent.getBooleanExtra("pool", false) }
     private val dma by lazy { zink || pool || intent.getBooleanExtra("dma", false) }
-    private val W get() = if (dma || kwin) 1280 else 1200
-    private val H get() = if (dma || kwin) 800 else 750
+    private val W by lazy { if (plasma) PlasmaProfile.width(this) else if (dma || kwin) 1280 else 1200 }
+    private val H get() = W * 5 / 8
     private val queue = ConcurrentLinkedQueue<() -> Unit>()
     private var penSession: KWinSession? = null // Worker only.
     private val pen = PenInput { bytes -> queue.add { penSession?.writePen(bytes) } }
@@ -143,7 +143,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                 (0 until e.pointerCount).firstOrNull { e.getToolType(it) == MotionEvent.TOOL_TYPE_STYLUS }
             else e.actionIndex.takeIf { e.getToolType(it) == MotionEvent.TOOL_TYPE_STYLUS }
             if (index != null) {
-                pen.handle(e, index, area)
+                pen.handle(e, index, area, W, H)
                 return true
             }
         }
@@ -202,7 +202,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
     private fun session() {
         if (kwin) {
             runOnUiThread { status.text = "正在准备独立的 Debian 13 / KWin 6 会话…" }
-            KWinSession(applicationContext, quick, plasma).use { desktop ->
+            KWinSession(applicationContext, quick, plasma, W).use { desktop ->
                 penSession = desktop
                 desktop.run { process, log ->
                     render(process, log, desktop)
@@ -352,7 +352,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                     desktop?.requestSupportInfo()
                     Log.i(TAG, "first frame dma=$dma")
                     runOnUiThread {
-                        status.text = if (plasma) "Debian 13   ·   Plasma 6   ·   Wayland   ·   1280 × 800"
+                        status.text = if (plasma) "Debian 13   ·   Plasma 6   ·   Wayland   ·   $W × $H"
                             else if (quick) "Debian 13   ·   KWin 6   ·   Qt Quick   ·   1280 × 800"
                             else if (kwin) "KWin 6   ·   wayland-0 → wayland-1   ·   1280 × 800   ·   QPainter   ·   长按此处回放笔迹"
                             else if (zink) "Zink   /   OpenGL   ·   EGL Wayland   ·   1280 × 800   ·   DMA-BUF 复制"

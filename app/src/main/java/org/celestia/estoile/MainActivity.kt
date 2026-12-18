@@ -107,6 +107,25 @@ class MainActivity : Activity() {
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
             }
         })
+        panel.addView(Button(this).apply {
+            fun title() {
+                val w = PlasmaProfile.width(context)
+                text = "桌面分辨率   $w × ${w * 5 / 8}"
+            }
+            title()
+            setOnClickListener {
+                val widths = PlasmaProfile.widths
+                android.app.AlertDialog.Builder(this@MainActivity)
+                    .setTitle("下次启动桌面时使用")
+                    .setSingleChoiceItems(widths.map { "$it × ${it * 5 / 8}" }.toTypedArray(),
+                        widths.indexOf(PlasmaProfile.width(context))) { dialog, index ->
+                        context.getSharedPreferences("plasma", MODE_PRIVATE).edit()
+                            .putInt("width", widths[index]).apply()
+                        title()
+                        dialog.dismiss()
+                    }.show()
+            }
+        })
         val log = label("",14f)
         val preview = ImageView(this).apply {
             visibility = View.GONE

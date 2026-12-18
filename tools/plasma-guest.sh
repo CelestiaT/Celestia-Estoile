@@ -9,7 +9,7 @@ execfile=${execfile#package:}
 work=files/m3/plasma-v1.installing
 case ${2:-session} in
     stage) user='HOME=/root USER=root DEBIAN_FRONTEND=noninteractive' ;;
-    session) user='DDNATV_USER=app HOME=/home/celestia USER=celestia LD_LIBRARY_PATH=/usr/lib/aarch64-linux-gnu/libproxy XDG_RUNTIME_DIR=/run/estoile WAYLAND_DISPLAY=wayland-1 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/estoile/bus' ;;
+    session) user='DDNATV_USER=app HOME=/home/celestia USER=celestia LD_LIBRARY_PATH=/usr/lib/aarch64-linux-gnu/libproxy:/usr/lib/aarch64-linux-gnu/pulseaudio XDG_RUNTIME_DIR=/run/estoile WAYLAND_DISPLAY=wayland-1 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/estoile/bus' ;;
     *) exit 2 ;;
 esac
 root=/data/user/0/$app/$work

@@ -51,7 +51,8 @@ guest dpkg --audit > "$tmp/audit"
 if [[ -s $tmp/audit ]]; then cat "$tmp/audit"; exit 1; fi
 guest apt-get check
 guest apt-get -s --no-install-recommends install plasma-workspace plasma-desktop kwin-wayland \
-    qt6-wayland dbus-daemon fonts-wqy-microhei breeze-cursor-theme kwin-style-breeze \
+    qt6-wayland dbus-daemon fonts-wqy-microhei breeze-cursor-theme kwin-style-breeze systemsettings kscreen kwrite dolphin firefox-esr \
+    libadwaita-1-0 libgtk-4-1 libonig5 libglib2.0-bin \
     > "$tmp/simulation"
 grep '^Inst plasma-workspace ' "$tmp/simulation"
 cp "$tmp/simulation" build/plasma-apt.txt

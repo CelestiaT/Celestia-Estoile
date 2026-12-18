@@ -10,8 +10,11 @@ import java.io.File
 /** Exercise the real Wayland bridge without depending on an Android display.
  * Only the app's own KWin framebuffer is captured. */
 class PlasmaTest : Instrumentation() {
+    private var apps = false
+
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
+        apps = arguments?.getString("apps") == "yes"
         start()
     }
 
@@ -19,8 +22,10 @@ class PlasmaTest : Instrumentation() {
         val result = Bundle()
         val dir = File(targetContext.cacheDir, "plasma").apply { mkdirs() }
         try {
-            val bitmap = Bitmap.createBitmap(1280, 800, Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) }
-            KWinSession(targetContext, false, true).use { session ->
+            val w = PlasmaProfile.DEFAULT_WIDTH
+            val h = w * 5 / 8
+            val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) }
+            KWinSession(targetContext, false, true, w).use { session ->
                 session.run { kwin, _ ->
                     var frames = 0
                     fun pump(ms: Long) {
@@ -51,19 +56,58 @@ class PlasmaTest : Instrumentation() {
                         check("\"$service\"" in names) { "Missing $service" }
                     }
                     capture("desktop")
-                    tap(40, 765)
+                    tap(40, h - 35)
                     capture("menu")
-                    tap(120, 325)
+                    tap(120, h - 475)
                     capture("apps")
-                    tap(338, 404)
+                    tap(40, h - 35)
+                    tap(106, h - 35)
                     pump(2000)
                     capture("sky")
                     tap(213, 655)
                     capture("day")
-                    tap(1187, 55)
+                    tap(w - 93, 55)
                     capture("returned")
                     val log = File(dir, "plasmashell.log").readText()
                     check("Estoile ready wayland" in log && "Estoile scene day" in log) { "Sky interaction failed" }
+                    if (apps) {
+                        val sample = File.createTempFile("estoile-check-", ".py",
+                            File(PlasmaProfile.root(targetContext), "tmp"))
+                        sample.writeText("print('星光')\n")
+                        try {
+                            session.launch("kioclient", "exec", "/tmp/${sample.name}")
+                            pump(4500)
+                            capture("editor")
+                            for (name in listOf("dolphin", "systemsettings", "firefox-esr")) {
+                                if (name == "firefox-esr") {
+                                    session.launch(name, "--no-remote", "--private-window", "https://example.org/")
+                                } else session.launch(name)
+                                pump(if (name == "firefox-esr") 14500 else 4500)
+                                capture(name)
+                            }
+                            fun type(vararg keys: Int) {
+                                for (code in keys) for (kind in 7..8) {
+                                    WaylandBridge.input(kind, 0, 0, code, SystemClock.uptimeMillis().toInt())
+                                    pump(70)
+                                }
+                            }
+                            tap(40, h - 35)
+                            type(34, 35, 24, 31, 20, 20, 21) // ghostty
+                            pump(1200)
+                            type(28)
+                            pump(4500)
+                            type(25, 17, 32, 28) // pwd, Enter
+                            pump(1000)
+                            capture("ghostty")
+                            val running = session.sessionNames()
+                            check("com.mitchellh.ghostty" in running) { "Ghostty did not stay open" }
+                            result.putString("services", running.lineSequence()
+                                .filter { "kwrite" in it || "dolphin" in it || "systemsettings" in it }
+                                .joinToString())
+                        } finally {
+                            sample.delete()
+                        }
+                    }
                     result.putInt("frames", frames)
                 }
             }

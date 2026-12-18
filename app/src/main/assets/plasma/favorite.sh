@@ -1,16 +1,34 @@
 #!/bin/sh
-# Only seed a new desktop once. Respect later user removals.
+# ActivityManager can own the bus name before the linking plugin is ready.
 set -eu
-stamp="$HOME/.config/.estoile-favorites-v1"
-if [ -e "$stamp" ]; then exit 0; fi
-# D-Bus activation acquires the service name before the linking plugin is ready.
-for attempt in 1 2 3 4 5 6 7 8; do
-    if dbus-send --session --print-reply --reply-timeout=2000 --dest=org.kde.ActivityManager \
-        /ActivityManager/Resources/Linking org.kde.ActivityManager.ResourcesLinking.LinkResourceToActivity \
-        string:org.kde.plasma.favorites.applications string:org.celestia.Sky.desktop string::global; then
-        touch "$stamp"
-        exit 0
+link_apps() {
+    method=$1
+    shift
+    stamp="$HOME/.config/.estoile-favorites-$1"
+    shift
+    if [ -e "$stamp" ]; then return; fi
+    for app in "$@"; do
+        for attempt in 1 2 3 4 5 6 7 8; do
+            if dbus-send --session --print-reply --reply-timeout=2000 --dest=org.kde.ActivityManager \
+                /ActivityManager/Resources/Linking "org.kde.ActivityManager.ResourcesLinking.$method" \
+                string:org.kde.plasma.favorites.applications "string:$app.desktop" string::global; then
+                break
+            fi
+            if [ "$attempt" = 8 ]; then return 1; fi
+            sleep .25
+        done
+    done
+    touch "$stamp"
+}
+seed() { link_apps LinkResourceToActivity "$@"; }
+seed v1 org.celestia.Sky
+if [ -x /usr/bin/systemsettings ]; then
+    # Earlier M3c builds added Firefox twice (preferred browser and explicit link).
+    if [ -f "$HOME/.config/.estoile-favorites-v2" ]; then
+        link_apps UnlinkResourceFromActivity browser-v1 firefox-esr
     fi
-    sleep .25
-done
-exit 1
+    seed v3 systemsettings org.kde.dolphin org.kde.kwrite
+fi
+if [ -x /usr/bin/ghostty ]; then
+    seed terminal-v1 com.mitchellh.ghostty
+fi

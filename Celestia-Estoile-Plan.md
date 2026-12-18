@@ -39,7 +39,7 @@
 ### 3.2 Debian 镜像与数据
 
 - 在构建机用 mmdebstrap 或 debootstrap 生成 trixie/arm64 基础镜像，验证仓库签名，记录快照、包版本、补丁和哈希。开发期提供最小诊断镜像和完整桌面镜像，两者共用配方。手机端只安装完成配置的产物。
-- 桌面包从 plasma-desktop、plasma-workspace、kwin-wayland、Qt Wayland、D-Bus、Dolphin、Konsole、Kate、Breeze、中文字体和音频组件开始，显式检查依赖。避免整套桌面任务包自动拉入显示管理器及硬件管理服务。
+- 桌面包从 plasma-desktop、plasma-workspace、kwin-wayland、Qt Wayland、D-Bus、Dolphin、Ghostty、KWrite、Firefox ESR、Breeze、中文字体和音频组件开始，显式检查依赖。避免整套桌面任务包自动拉入显示管理器及硬件管理服务。
 - 默认以普通用户身份启动 Plasma，维护命令使用兼容层模拟 root。先审计上游 deck、/root 和 NSS 假设，再迁到独立用户目录。两种身份共用 Android 应用 UID，无法隔离不可信应用。
 - 用户目录和系统文件分开保存。安装时校验签名清单、容量、归档路径和链接，暂存后切换。区分 APK 更新、系统重建和用户 APT 变更。重建前导出用户资料与手动安装包清单，明确提示系统层自定义内容的保留范围。
 - 将自编译 Mesa/KWin 制作为有版本的 Debian 包。升级前验证 libc、动态链接器、图形库及 KWin 匹配，保留可启动恢复环境。对一次真实升级和一次中途失败进行回归，避免永久冻结安全更新。
@@ -73,7 +73,7 @@
 | M0 目标机基线 | 记录机型、ROM、API、内核、页大小、内存、屏幕、GPU、笔事件。确认真实目标机可用，明确压感是否首版必需 |
 | M1 免 PRoot 终端 | 在应用 UID 下，从无 PRoot 的安装环境启动 true、env -i、bash、脚本和子进程。验证 DNS、TLS、APT 安装与卸载、普通用户和模拟 root |
 | M2 图形原型 | 依次验证软件渲染窗口、Turnip 枚举、Vulkan 绘制与呈现、Zink、嵌套 KWin。记录实际渲染器和恢复结果，排除 llvmpipe 意外回退 |
-| M3 桌面闭环 | 直接进入 Plasma，打开 Dolphin、Konsole 和 Kate，中文输入、复制粘贴、文件保存、音频输出、注销和再启动通过 |
+| M3 桌面闭环 | 直接进入 Plasma，打开 Dolphin、Ghostty、KWrite 和 Firefox ESR，中文输入、复制粘贴、文件保存、音频输出、注销和再启动通过 |
 | M4 交互和稳定性 | 三类输入实测，建议连续 10 次冷启动、20 次切后台恢复、30 分钟持续操作，记录失败日志和资源曲线 |
 | M5 可分发版本 | 新装、离线复启、升级失败恢复、用户目录保留、授权文件交换、依赖清单、许可证与对应源码完整 |
 
@@ -177,7 +177,7 @@ M3 的首个可见成果是 1280 × 800 横屏桌面，包含壁纸、底部面�
 |---|---|---|
 | M3a 镜像与 Qt 客户端 | 生成签名索引对应的依赖、版本、SHA256、许可及容量清单。先试用已配置的 Debian 基础层，在构建机验证 ARM64 包配置方法。提供独立桌面测试入口与最小 Qt Quick 窗口 | 冷启动不依赖联网。Qt Wayland 插件、QML Controls、字体和图标可用。点击按钮可改变窗口内容，截图与日志一致。原终端和 KWin 准星回归通过 |
 | M3b 桌面首屏 | 先启动会话 D-Bus、外层 wayland-0、KWin，再检查 wayland-1 和 org.kde.KWin。更新 D-Bus 激活环境，准备服务索引，按需启动 kded6、kactivitymanagerd 等，最后启动 plasmashell | 同一总线有 KWin 和 Plasma Shell。桌面、面板和时钟可见，启动器能打开 Qt 测试窗口，窗口可关闭。切后台再恢复仍可操作 |
-| M3c 应用与持久化 | 补齐窗口装饰、光标、应用菜单、KIO、Dolphin、Konsole、Kate 和中文字体。测试面板布局只在首次启动生成。确认终端与桌面的软件包和用户目录策略后再合并入口 | 从菜单启动三款程序，任务栏切换、移动和缩放正常。Kate 保存中文文件，Dolphin 和 Konsole 可见。注销重开后文件、布局和设置保留。普通终端与 APT 维护入口仍可用 |
+| M3c 应用与持久化 | 补齐窗口装饰、光标、应用菜单、KIO、Dolphin、Ghostty、KWrite、Firefox ESR 和中文字体。测试面板布局只在首次启动生成。确认终端与桌面的软件包和用户目录策略后再合并入口 | 从菜单启动四款程序，任务栏切换、移动和缩放正常。KWrite 保存中文文件，Dolphin 和 Ghostty 可见。注销重开后文件、布局和设置保留。普通终端与 APT 维护入口仍可用 |
 | M3d 三类输入与系统交互 | 补齐键盘映射、修饰键、滚轮、长按、双指滚动、Android IME 文本提交和焦点管理。接入双向文本剪贴板与应用私有音频输出桥 | 中文候选上屏、退格与组合键、跨端复制粘贴、音频播放与后台暂停通过。回归笔压和倾角并用 Krita 做专项验证。暂缺实体键鼠时分别记录注入结果和待测项 |
 | M3e 入口与退出 | 默认进入桌面，保留诊断和恢复入口。按应用、Shell、会话服务、KWin、外层服务和总线顺序退出。验证异常中断后的恢复 | 有未保存内容时可取消注销。正常退出无残留进程或 socket。应用重开、系统回收后重启及离线启动均成功，用户文件保留。满足第 4 节 M3 验收后进入 M4 |
 
@@ -207,4 +207,12 @@ M3b 首先根据 build/plasma-packages.txt 在独立构建目录配置 ARM64 桌
 
 Android 负责外层 wayland-0 和进程生命周期。会话私有 D-Bus 提供服务激活，KWin 创建 wayland-1。确认 KWin 响应后更新 KService 索引，启动活动管理器、kded6 和 plasmashell。缺失的 MIME 缓存在启动时补建。首次布局包含壁纸、底部面板、启动器、任务栏、时钟和显示桌面。用户配置和收藏保留在独立 HOME。未启动系统 init、系统总线、XWayland 或 PipeWire 服务。
 
-干净构建及真机调试测试通过。检查同一总线上的四个服务，采集桌面、收藏、所有应用、天光夜景和白昼、返回桌面六张画面，检查退出后的套接字和进程。当前使用 QPainter 和 Qt Quick 软件后端，尚无 GPU 桌面性能结论。待解锁后验证 Android 实际显示、触摸目标、切后台恢复和重开。M3c 将继续验证 Dolphin、Konsole、Kate 之间的中文文件读写及布局持久化。
+干净构建及真机调试测试通过。检查同一总线上的四个服务，采集桌面、收藏、所有应用、天光夜景和白昼、返回桌面六张画面，检查退出后的套接字和进程。当前使用 QPainter 和 Qt Quick 软件后端，尚无 GPU 桌面性能结论。待解锁后验证 Android 实际显示、触摸目标、切后台恢复和重开。M3c 将继续验证 Dolphin、Ghostty、KWrite、Firefox ESR 之间的中文文件读写及布局持久化。
+
+## 18. M3c 应用选择、显示和性能
+
+用户确认 M3b 桌面和 Android 前后台恢复正常，主观流畅度低于 DroidDeck。保留既有低分辨率测试模式，独立 Plasma 默认改用 1920 × 1200。主界面提供五档持久设置，KWin 输出、外层合成、触摸和 M-Pencil 共用会话尺寸。平板物理横屏为 2800 × 1840，当前保留 16:10 内容区及 Android 控件。合成器开始使用 wl_surface.damage 和 damage_buffer 的变化范围，首帧、无有效区域时整帧转换。1920 × 1200 的像素数为原来的 2.25 倍，KWin QPainter 与 Qt Quick 软件渲染仍会影响拖动表现。下一步在相同分辨率下测量窗口拖动、帧间隔和输入延迟，再决定 Zink 与缓冲区共享的接入顺序。
+
+本轮在现有 M3b 桌面中增量安装 Debian 13 ARM64 软件包。System Settings 与 KScreen 提供偏好设置，硬件相关模块受 Android 权限、系统总线和嵌套输出限制。Dolphin、KWrite 与 Firefox ESR 使用 Debian main。KWrite 依赖 Kate，保留两个入口，文本及常用源代码默认由 KWrite 打开。未加入 Konsole。复用 GuestNameService 响应桌面应用 DNS 请求。
+
+Ghostty 1.4.0 使用独立的社区发行包，锁定下载摘要与 ELF 摘要。DBY2-W00 的 5.4 内核上，原版启动后很快报告子进程已结束。适配副本对 libxev 的 pidfd_open 调用改用零标志，保留进程退出轮询。只对已核对的 ARM64 构建生效。更新 Ghostty 时应重新验证，禁止对未知版本直接套用。实际键鼠、面板拖动、中文输入、跨应用保存和重开后的布局保留继续待测。
