@@ -1,0 +1,132 @@
+package org.celestia.estoile
+
+import android.app.Activity
+import android.graphics.*
+import android.os.Build
+import android.os.Bundle
+import android.system.Os
+import android.system.OsConstants
+import android.view.MotionEvent
+import android.view.View
+import android.widget.*
+import java.io.File
+import kotlin.math.cos
+import kotlin.math.sin
+
+class MainActivity : Activity() {
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        val dp = resources.displayMetrics.density
+        val pad = (18 * dp).toInt()
+        val row = LinearLayout(this).apply {
+            setBackgroundColor(0xff101723.toInt())
+            setPadding(pad,pad,pad,pad)
+        }
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun label(text: String, size: Float) = TextView(this).apply {
+            this.text = text
+            textSize = size
+            setTextColor(0xffd9e7fa.toInt())
+            setPadding(0,0,pad,pad / 2)
+            panel.addView(this)
+        }
+        label("Celestia-Estoile", 23f)
+        val soc = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else Build.BOARD
+        val page = Os.sysconf(OsConstants._SC_PAGESIZE)
+        val kgsl = File("/dev/kgsl-3d0").canRead()
+        val vk = packageManager.systemAvailableFeatures.firstOrNull {
+            it.name == android.content.pm.PackageManager.FEATURE_VULKAN_HARDWARE_VERSION
+        }?.version?.let { "${it ushr 22}.${(it ushr 12) and 1023}" } ?: "未知"
+        label("${Build.MODEL}  ·  $soc  ·  API ${Build.VERSION.SDK_INT}\n页大小 $page B   KGSL 可读 $kgsl   Vulkan $vk",14f)
+        val pen = label("M-Pencil   在右侧试写或悬停", 14f)
+        val run = Button(this).apply { text = "验证 Debian 13 启动" }
+        panel.addView(run)
+        val log = label("",14f)
+        run.setOnClickListener {
+            run.isEnabled = false
+            log.text = ""
+            Thread {
+                fun report(line: String) = runOnUiThread { log.append("$line\n") }
+                try {
+                    DebianProbe.run(applicationContext, ::report)
+                } catch (e: Exception) {
+                    report("失败 · ${e.message}")
+                } finally {
+                    runOnUiThread { run.isEnabled = true }
+                }
+            }.start()
+        }
+        row.addView(ScrollView(this).apply { addView(panel) }, LinearLayout.LayoutParams(0,-1,0.45f))
+        row.addView(Ink { pen.text = it }, LinearLayout.LayoutParams(0,-1,0.55f))
+        setContentView(row)
+    }
+
+    private inner class Ink(val report: (String) -> Unit) : View(this@MainActivity) {
+        private val brush = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xff83dfcf.toInt()
+            strokeCap = Paint.Cap.ROUND
+        }
+        private var ink: Bitmap? = null
+        private var id = -1
+        private var x = 0f
+        private var y = 0f
+
+        init {
+            setBackgroundColor(0xff1e2c40.toInt())
+            contentDescription = "手写笔采样区，双指轻触清空"
+        }
+
+        override fun onSizeChanged(w: Int,h: Int,oldW: Int,oldH: Int) {
+            id = -1
+            ink = if (w > 0 && h > 0) Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888) else null
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            ink?.let { canvas.drawBitmap(it,0f,0f,null) }
+        }
+
+        override fun onHoverEvent(event: MotionEvent) = sample(event, true)
+        override fun onTouchEvent(event: MotionEvent) = sample(event, false)
+
+        private fun sample(e: MotionEvent, hover: Boolean): Boolean {
+            val action = e.actionMasked
+            if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_HOVER_EXIT) {
+                id = -1
+                return true
+            }
+            val i = (0 until e.pointerCount).firstOrNull {
+                e.getToolType(it) == MotionEvent.TOOL_TYPE_STYLUS || e.getToolType(it) == MotionEvent.TOOL_TYPE_ERASER
+            }
+            if (i == null) {
+                if (id == -1 && e.pointerCount == 2 && action == MotionEvent.ACTION_POINTER_DOWN &&
+                    (0..1).all { e.getToolType(it) == MotionEvent.TOOL_TYPE_FINGER }) {
+                    ink?.eraseColor(Color.TRANSPARENT)
+                    invalidate()
+                }
+                return true
+            }
+            val tilt = Math.toDegrees(e.getAxisValue(MotionEvent.AXIS_TILT,i).toDouble())
+            val angle = e.getOrientation(i)
+            val raw = e.getPressure(i)
+            report("压感 %.4f   倾角 %.1f°   历史 %d\nSlate X %.1f°   Y %.1f°".format(
+                raw,tilt,e.historySize,tilt*cos(angle),-tilt*sin(angle)))
+            if (hover) return true
+            val canvas = Canvas(ink ?: return true)
+            val pointer = e.getPointerId(i)
+            for (h in 0..e.historySize) {
+                val current = h == e.historySize
+                val px = if (current) e.getX(i) else e.getHistoricalX(i,h)
+                val py = if (current) e.getY(i) else e.getHistoricalY(i,h)
+                val p = if (current) raw else e.getHistoricalPressure(i,h)
+                brush.strokeWidth = (1f + 8f * p.coerceIn(0f,1f)) * resources.displayMetrics.density
+                if (id == pointer) canvas.drawLine(x,y,px,py,brush) else canvas.drawPoint(px,py,brush)
+                x = px
+                y = py
+                id = pointer
+            }
+            if (action == MotionEvent.ACTION_UP || (action == MotionEvent.ACTION_POINTER_UP && e.actionIndex == i)) id = -1
+            invalidate()
+            return true
+        }
+    }
+}

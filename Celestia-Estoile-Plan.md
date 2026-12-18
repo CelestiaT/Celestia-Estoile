@@ -1,0 +1,80 @@
+# Celestia-Estoile 移植方案
+
+设计基线为本地 DroidDeck 提交 `effe93d04`。本文是设计与验收计划，尚无目标机测量结果。保留 DroidDeck 目录供源码对照，后续在工作区根目录建立独立应用和构建入口。
+
+## 1. 产品范围
+
+- 仅支持 Snapdragon 888（SM8350 / lahaina）与 Adreno 660、Android arm64-v8a、单屏横向使用。建议允许两个横屏方向。系统版本支持范围等目标机 ROM 确认后确定。
+- 普通应用权限启动一个 Debian 13 arm64 KDE Plasma 6 Wayland 会话。以无需 root、无需 PRoot 为发布条件，包含首次安装、终端、APT、恢复与更新。
+- 用户打开应用后直接进入桌面。首次启动显示安装进度，后续提供恢复桌面、退出会话、诊断与数据导出。Android 负责 Wi-Fi、蓝牙、设备配对与系统权限。
+- 仅处理触屏、外接键鼠和手写笔。保留 Android 软键盘、中文输入、文本剪贴板、声音和用户授权的文件交换。
+- 不分发 Steam、游戏商店、手柄、游戏模式、XR、串流、插帧、Wine、Proton、DXVK、VKD3D、FEX、Box64、x86 根文件系统及游戏配置。也不提供相关下载器。用户自行安装的软件不纳入首版兼容承诺。
+- 首版以 APT 为软件分发入口，可保留 XWayland 供 X11 客户端使用。Flatpak、Snap、AppImage 集成及 Discover 后端暂缓。
+
+## 2. 基线选择与架构
+
+推荐 Debian 13 Trixie。官方提供 [plasma-desktop](https://packages.debian.org/trixie/plasma-desktop)、[kwin-wayland](https://packages.debian.org/trixie/kwin-wayland) 6.3.6 和 [glibc 2.41](https://packages.debian.org/trixie/libc6)。[Devuan 发布表](https://www.devuan.org/os/releases) 将 Debian 13 对应到 Devuan 6 Excalibur。会话不引导完整发行版，保留 Debian 软件包所需的 systemd 库，单独启动 D-Bus 和必要服务。只维护一个基础发行版。
+
+建议分为四个交付单元。
+
+| 单元 | 责任 | 上游入口 |
+|---|---|---|
+| Android 宿主 | 安装、前台会话、Surface 生命周期、横屏、输入和权限 | [SessionService](DroidDeck/app/src/main/java/com/droiddeck/launcher/session/SessionService.kt)、[SessionActivity](DroidDeck/app/src/main/java/com/droiddeck/launcher/SessionActivity.kt) 仅作行为参照 |
+| ARM64 执行环境 | ELF 引导、路径与身份兼容、子进程、DNS、共享内存 | [ddexec](DroidDeck/app/src/main/cpp/ddexec/ddexec.c)、[NativeGuest](DroidDeck/app/src/main/java/com/droiddeck/launcher/runtime/NativeGuest.kt)、[hook](DroidDeck/tools/nativeguest/hook) |
+| 显示与输入 | 外层 Wayland、Vulkan 呈现、输入法、触屏和键鼠 | [waylandcomp](DroidDeck/app/src/main/cpp/waylandcomp)、[PenStream](DroidDeck/app/src/main/java/com/droiddeck/launcher/input/PenStream.kt) |
+| Debian 桌面 | rootfs 构建、Mesa/KWin 包、用户目录和会话服务 | [Ubuntu 构建参考](DroidDeck/tools/ubuntu)、[桌面脚本参考](DroidDeck/tools/linuxfs/desktop) |
+
+宿主启动外层 wayland-0，应用私有运行目录映射到 /run 下的会话路径。KWin 连接 wayland-0 并提供 wayland-1，Plasma 与桌面程序连接内层。保留 [嵌套启动参数](DroidDeck/tools/linuxfs/desktop/kwin_wayland_wrapper) 的语义，按 Debian 实际二进制和参数调整。先验证外层单窗口，再嵌套 KWin，最后接入 Plasma。
+
+## 3. 迁移方法
+
+### 3.1 从最小宿主开始
+
+1. 新建独立 Gradle、CMake 和 Debian 构建入口，使用新的 applicationId 和签名，保留引入文件的授权及修改记录。建立来源表记录路径、提交、补丁、许可证与构建命令。内部 DDNATV_*、JNI 名称和库名先按兼容要求保留，避免字符串长度和协议耦合。
+2. 只引入执行器和最小环境生成逻辑。原 [会话预检](DroidDeck/app/src/main/java/com/droiddeck/launcher/session/SessionService.kt#L617) 在原生选择前仍要求 PRoot，原 [BwrapSpawner](DroidDeck/app/src/main/java/com/droiddeck/launcher/runtime/BwrapSpawner.kt) 也有回退。新宿主对所有入口统一使用原生启动，失败保留日志和可恢复状态。
+3. 用 Android NDK 构建宿主 ELF 启动器和显示库，用 Debian arm64 glibc 工具链构建 guest hook。检查 ELF 架构、NEEDED、GLIBC 符号版本及递归加载。复用 [早期 glibc 兼容逻辑](DroidDeck/app/src/main/java/com/droiddeck/launcher/runtime/ElfSeccompPatch.kt) 前先验证 Debian 二进制匹配与幂等性。
+4. 重写桌面启动脚本。原 [droiddeck-desktop](DroidDeck/tools/linuxfs/desktop/droiddeck-desktop) 含游戏入口、图标、手柄服务和桌面环境配置。只移植会话必需项。检查 [合成器构建](DroidDeck/app/src/main/cpp/waylandcomp/CMakeLists.txt) 的插帧、XR、HUD 和 JNI 依赖，逐步收缩到显示和输入。
+5. 建立离线验收。使用本地已验证镜像，断网冷启动、打开终端、启动子进程。检查 APK、依赖清单、rootfs、运行进程及下载请求，确认无 PRoot 二进制、预检和游戏组件依赖。
+
+### 3.2 Debian 镜像与数据
+
+- 在构建机用 mmdebstrap 或 debootstrap 生成 trixie/arm64 基础镜像，验证仓库签名，记录快照、包版本、补丁和哈希。开发期提供最小诊断镜像和完整桌面镜像，两者共用配方。手机端只安装完成配置的产物。
+- 桌面包从 plasma-desktop、plasma-workspace、kwin-wayland、Qt Wayland、D-Bus、Dolphin、Konsole、Kate、Breeze、中文字体和音频组件开始，显式检查依赖。避免整套桌面任务包自动拉入显示管理器及硬件管理服务。
+- 默认以普通用户身份启动 Plasma，维护命令使用兼容层模拟 root。先审计上游 deck、/root 和 NSS 假设，再迁到独立用户目录。两种身份共用 Android 应用 UID，无法隔离不可信应用。
+- 用户目录和系统文件分开保存。安装时校验签名清单、容量、归档路径和链接，暂存后切换。区分 APK 更新、系统重建和用户 APT 变更。重建前导出用户资料与手动安装包清单，明确提示系统层自定义内容的保留范围。
+- 将自编译 Mesa/KWin 制作为有版本的 Debian 包。升级前验证 libc、动态链接器、图形库及 KWin 匹配，保留可启动恢复环境。对一次真实升级和一次中途失败进行回归，避免永久冻结安全更新。
+
+### 3.3 Adreno 660 图形
+
+[Debian arm64 驱动文件表](https://packages.debian.org/trixie/arm64/mesa-vulkan-drivers/filelist) 包含 freedreno ICD。能否访问目标 ROM 的 KGSL、导出缓冲区和完成呈现仍需真机验证。
+
+- 在应用 UID 下验证 /dev/kgsl-3d0、Vulkan 实例与物理设备、同步和内存共享。区分宿主 Android Vulkan 与 Debian glibc 侧 Turnip，分别记录驱动和渲染器。
+- 首选客体 Turnip/KGSL + Zink。优先验证 Debian 包，如不具备 KGSL 后端，在构建机重编 Mesa。对照 [Mesa 补丁](DroidDeck/tools/ubuntu/patches/mesa) 与 [渲染节点映射](DroidDeck/app/src/main/java/com/droiddeck/launcher/runtime/LinuxRuntime.java#L401)，按真实缺口迁移。软件渲染仅用于定位故障。
+- 对照 [KWin 补丁](DroidDeck/tools/ubuntu/patches/kwin) 分别验证嵌套缩放、显式渲染节点、滚轮事件及 DMA-BUF 格式反馈。按 6.3.6 源码移植并逐项回归，避免假设 Ubuntu 补丁可直接应用。
+- 首轮用 1280×720 固定尺寸调试，再按屏幕宽高比与安全区计算横屏逻辑尺寸。用 60 Hz 作为初测目标，记录持续负载 30 分钟的帧时间分布、温度、内存与功耗，之后确定默认分辨率和缩放。
+
+### 3.4 输入与会话
+
+| 输入 | 首版验收 | 风险 |
+|---|---|---|
+| 触摸 | 直接点按、拖动、长按右键、双指滚动、软键盘及中文候选 | 原生 wl_touch 和鼠标模拟按场景互斥，避免双击及重复滚动 |
+| 键鼠 | USB/蓝牙热插拔、左右键、滚轮、组合键、键盘布局、焦点恢复 | Android 保留键另列，断开和切后台时释放按键 |
+| 手写笔 | 悬停、笔尖点击和拖动、侧键、笔接近时防误触 | 取决于硬件和 Android 事件，普通电容笔可能仅上报触摸 |
+| 绘图笔能力 | 单独验证压感、倾角、橡皮擦和历史采样 | 若为硬需求，在图形原型阶段先验证，不等桌面完成 |
+
+[现有接口](DroidDeck/app/src/main/java/com/droiddeck/launcher/input/PenStream.kt#L13) 仅传 flags、x、y，[合成器](DroidDeck/app/src/main/cpp/waylandcomp/src/compositor.c#L4821) 将笔映射为指针。若需要绘图，先做 Android 事件采样，再验证 [tablet-v2](https://wayland.app/protocols/tablet-v2) 从外层到嵌套 KWin 的转发。若 KWin 后端无法转发，评估在其嵌套输入后端增加桥接。以 Krita 实际收到连续压感为验收条件。
+
+所有输入使用同一套屏幕到桌面坐标变换。测试横屏翻转、留黑边、缩放、软键盘弹出和 Surface 重建。后台保留会话应受 Android 生命周期约束，系统杀进程后支持安全重启。退出时按顺序关闭桌面、辅助服务和合成器。
+
+## 4. 里程碑与验收门槛
+
+| 阶段 | 交付与通过条件 |
+|---|---|
+| M0 目标机基线 | 记录机型、ROM、API、内核、页大小、内存、屏幕、GPU、笔事件。确认真实目标机可用，明确压感是否首版必需 |
+| M1 免 PRoot 终端 | 在应用 UID 下，从无 PRoot 的安装环境启动 true、env -i、bash、脚本和子进程。验证 DNS、TLS、APT 安装与卸载、普通用户和模拟 root |
+| M2 图形原型 | 依次验证软件渲染窗口、Turnip 枚举、Vulkan 绘制与呈现、Zink、嵌套 KWin。记录实际渲染器和恢复结果，排除 llvmpipe 意外回退 |
+| M3 桌面闭环 | 直接进入 Plasma，打开 Dolphin、Konsole 和 Kate，中文输入、复制粘贴、文件保存、音频输出、注销和再启动通过 |
+| M4 交互和稳定性 | 三类输入实测，建议连续 10 次冷启动、20 次切后台恢复、30 分钟持续操作，记录失败日志和资源曲线 |
+| M5 可分发版本 | 新装、离线复启、升级失败恢复、用户目录保留、授权文件交换、依赖清单、许可证与对应源码完整 |
+
+优先投入 M0 至 M2。如果原生 glibc 启动、KGSL 呈现或必需的笔能力未通过，先定位对应层，再决定后续桌面投入。所有阈值均为建议验收值，未代表现有性能。

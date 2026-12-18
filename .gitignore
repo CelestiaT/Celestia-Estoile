@@ -1,0 +1,7 @@
+/DroidDeck/
+.gradle/
+.kotlin/
+build/
+local.properties
+*.jks
+*.keystore
