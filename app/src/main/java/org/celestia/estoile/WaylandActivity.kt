@@ -1,0 +1,249 @@
+package org.celestia.estoile
+
+import android.app.Activity
+import android.graphics.*
+import android.os.Bundle
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.system.Os
+import android.util.Log
+import android.view.*
+import android.widget.*
+import java.io.File
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.Executors
+import kotlin.math.min
+
+private object WaylandBridge {
+    init {
+        System.loadLibrary("ffi")
+        System.loadLibrary("wayland-server")
+        System.loadLibrary("estoilewayland")
+    }
+    external fun open(path: String, width: Int, height: Int, fd: Int): Int
+    external fun step(pixels: IntArray, time: Int): Int
+    external fun input(kind: Int, x: Int, y: Int, code: Int, time: Int): Int
+    external fun close(): Int
+}
+
+class WaylandActivity : Activity(), SurfaceHolder.Callback {
+    companion object {
+        private const val W = 1200
+        private const val H = 750
+        private const val TAG = "EstoileWayland"
+        private val worker = Executors.newSingleThreadExecutor()
+    }
+    private val queue = ConcurrentLinkedQueue<() -> Unit>()
+    private val lock = Any()
+    private var output: SurfaceHolder? = null
+    private var area = Rect()
+    private var refresh = false
+    private var finger = -1
+    private var button = 0
+    private var lastX = 0
+    private var lastY = 0
+    @Volatile private var stopped = false
+    private lateinit var status: TextView
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xff101723.toInt())
+        }
+        status = TextView(this).apply { text = "正在启动 Debian Wayland…" }
+        column.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(Button(context).apply { text = "返回"; setOnClickListener { finish() } })
+            addView(status)
+        })
+        val view = SurfaceView(this)
+        view.isFocusableInTouchMode = true
+        view.holder.addCallback(this)
+        view.setOnTouchListener { _, event -> handle(event) }
+        view.setOnHoverListener { _, event -> handle(event) }
+        column.addView(view, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(column)
+        view.requestFocus()
+        worker.execute {
+            try {
+                session()
+            } catch (error: Throwable) {
+                Log.e(TAG, "session failed", error)
+                runOnUiThread { status.text = "Wayland 启动失败 · ${error.message}" }
+            }
+        }
+    }
+
+    override fun surfaceCreated(holder: SurfaceHolder) {}
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        synchronized(lock) {
+            val scale = min(width.toFloat()/W, height.toFloat()/H)
+            val w = (W*scale).toInt()
+            val h = (H*scale).toInt()
+            val x = (width-w)/2
+            val y = (height-h)/2
+            area = Rect(x, y, x+w, y+h)
+            output = holder
+            refresh = true
+            Log.i(TAG, "surface $area")
+        }
+    }
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        synchronized(lock) { output = null }
+        Log.i(TAG, "surface destroyed")
+    }
+    override fun onDestroy() {
+        stopped = true
+        super.onDestroy()
+    }
+
+    private fun send(kind: Int, x: Int, y: Int, code: Int = 0) {
+        val time = SystemClock.uptimeMillis().toInt()
+        queue.add { WaylandBridge.input(kind, x, y, code, time) }
+    }
+
+    override fun onPause() {
+        if (finger >= 0) send(3, 0, 0)
+        if (button != 0) send(6, lastX, lastY, button)
+        finger = -1
+        button = 0
+        super.onPause()
+    }
+
+    private fun handle(e: MotionEvent): Boolean {
+        if (area.isEmpty) return true
+        val action = e.actionMasked
+        val i = if (action == MotionEvent.ACTION_MOVE && finger >= 0)
+            e.findPointerIndex(finger) else e.actionIndex
+        if (i < 0) return true
+        val px = e.getX(i).toInt()
+        val py = e.getY(i).toInt()
+        if (!area.contains(px, py) && finger < 0 && button == 0) return true
+        val x = ((px-area.left)*W/area.width()).coerceIn(0, W-1)
+        val y = ((py-area.top)*H/area.height()).coerceIn(0, H-1)
+        if (e.getToolType(i) == MotionEvent.TOOL_TYPE_FINGER) {
+            val id = e.getPointerId(i)
+            when (action) {
+                MotionEvent.ACTION_DOWN -> { finger = id; send(0, x, y) }
+                MotionEvent.ACTION_MOVE -> if (finger == id) send(1, x, y)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> if (finger == id) {
+                    finger = -1
+                    send(1, x, y)
+                    send(2, x, y)
+                }
+                MotionEvent.ACTION_CANCEL -> { finger = -1; send(3, x, y) }
+            }
+        } else {
+            lastX = x
+            lastY = y
+            when (action) {
+                MotionEvent.ACTION_DOWN -> {
+                    button = if (e.buttonState and MotionEvent.BUTTON_SECONDARY != 0) 273 else 272
+                    send(5, x, y, button)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (button != 0) {
+                    send(6, x, y, button)
+                    button = 0
+                }
+                MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_MOVE -> send(4, x, y)
+            }
+        }
+        return true
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val code = when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> 105
+            KeyEvent.KEYCODE_DPAD_RIGHT -> 106
+            KeyEvent.KEYCODE_DPAD_UP -> 103
+            KeyEvent.KEYCODE_DPAD_DOWN -> 108
+            KeyEvent.KEYCODE_SPACE -> 57
+            else -> return super.dispatchKeyEvent(event)
+        }
+        send(if (event.action == KeyEvent.ACTION_DOWN) 7 else 8, 0, 0, code)
+        return true
+    }
+
+    private fun session() {
+        val shell = DebianRuntime.prepare(applicationContext, false)
+        val root = File(filesDir, "trixie")
+        val runtime = File(root, "run/estoile").apply { mkdirs() }
+        Os.chmod(runtime.path, 448) // 0700
+        val dir = File(cacheDir, "wayland").apply { mkdirs() }
+        for (name in listOf("target", "libwayland-client.so.0", "libffi.so.8")) {
+            assets.open("wayland/$name").use { source ->
+                File(dir, name).outputStream().use { source.copyTo(it) }
+            }
+        }
+        val program = File(dir, "target")
+        check(program.setExecutable(true))
+        val lib = File(root, "usr/lib/aarch64-linux-gnu")
+        val ld = File(lib, "ld-linux-aarch64.so.1")
+        val exec = File(applicationInfo.nativeLibraryDir, "libddexec.so")
+        val log = File(dir, "client.log")
+        val builder = ProcessBuilder(exec.path, ld.path, ld.path, "--library-path",
+            "$dir:$lib:$root/usr/lib", "--argv0", program.name, program.path)
+        builder.directory(dir).redirectErrorStream(true).redirectOutput(log)
+        builder.environment().apply {
+            clear()
+            for (entry in shell.env) put(entry.substringBefore('='), entry.substringAfter('='))
+            put("DDNATV_REAL_EXE", program.path)
+            put("PWD", dir.path)
+            put("XDG_RUNTIME_DIR", "/run/estoile")
+            put("WAYLAND_DISPLAY", "wayland-0")
+        }
+        ParcelFileDescriptor.open(File("/dev/null"), ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+            val bridge = WaylandBridge
+            try {
+                check(bridge.open("$runtime/wayland-0", W, H, fd.fd) == 0) { "wayland-0" }
+                val client = builder.start()
+                try {
+                    render(client, log)
+                } finally {
+                    client.destroyForcibly().waitFor()
+                }
+            } finally {
+                bridge.close()
+            }
+        }
+    }
+
+    private fun render(client: Process, log: File) {
+        val pixels = IntArray(W*H)
+        val bitmap = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) }
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        var ready = false
+        val deadline = SystemClock.uptimeMillis() + 10000
+        while (!stopped) {
+            check(client.isAlive) { "exit ${client.exitValue()} · ${log.readText().takeLast(150)}" }
+            while (true) (queue.poll() ?: break).invoke()
+            val frame = WaylandBridge.step(pixels, SystemClock.uptimeMillis().toInt())
+            check(frame >= 0) { "Wayland dispatch" }
+            if (frame == 1) {
+                bitmap.setPixels(pixels, 0, W, 0, 0, W, H)
+                if (!ready) {
+                    ready = true
+                    Log.i(TAG, "first wl_shm frame")
+                    runOnUiThread {
+                        status.text = "Debian 13   /   wayland-0   ·   1200 × 750   ·   触摸拖动或移动鼠标   ·   方向键微调   ·   空格居中"
+                    }
+                }
+            }
+            check(ready || SystemClock.uptimeMillis() < deadline) { "首帧超时" }
+            synchronized(lock) {
+                val holder = output
+                if (ready && holder != null && (frame == 1 || refresh)) {
+                    val canvas = holder.lockCanvas() ?: return@synchronized
+                    try {
+                        canvas.drawColor(0xff080e19.toInt())
+                        canvas.drawBitmap(bitmap, null, area, paint)
+                        refresh = false
+                    } finally {
+                        holder.unlockCanvasAndPost(canvas)
+                    }
+                }
+            }
+        }
+    }
+}

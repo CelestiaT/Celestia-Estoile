@@ -9,6 +9,11 @@ python3 - "$apk" <<'PY'
 import io, ssl, sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as apk:
     assert 'lib/arm64-v8a/libddexec.so' in apk.namelist()
+    for path in ("lib/arm64-v8a/libffi.so", "lib/arm64-v8a/libwayland-server.so",
+                 "lib/arm64-v8a/libestoilewayland.so", "assets/wayland/target",
+                 "assets/wayland/libwayland-client.so.0", "assets/wayland/libffi.so.8"):
+        elf = apk.read(path)
+        assert elf[:6] == b"\x7fELF\x02\x01" and int.from_bytes(elf[18:20], "little") == 183, path
     root = zipfile.ZipFile(io.BytesIO(apk.read('assets/trixie.zip')))
     assert {'usr/bin/bash', 'usr/lib/libddnatv-hook.so'} <= set(root.namelist())
     assert 'lib/arm64-v8a/libtermux.so' in apk.namelist()

@@ -9,18 +9,20 @@ android {
         applicationId = "org.celestia.estoile"
         minSdk = 28
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3.0-dev"
+        versionCode = 4
+        versionName = "0.4.0-dev"
         ndk { abiFilters += "arm64-v8a" }
     }
     packaging.jniLibs {
         useLegacyPackaging = true
-        keepDebugSymbols += "**/libddexec.so"
+        keepDebugSymbols += "**/*.so"
     }
     sourceSets["main"].apply {
         assets.directories.add("build/runtime/assets")
         assets.directories.add("build/base")
         assets.directories.add("build/graphics")
+        assets.directories.add("build/wayland/assets")
+        jniLibs.directories.add("build/wayland/jniLibs")
         jniLibs.directories.add("build/runtime/jniLibs")
     }
 }
@@ -52,9 +54,11 @@ val prepareGpu by tasks.registering(Exec::class) {
     dependsOn(prepareRuntime)
     workingDir(rootDir)
     inputs.files(rootProject.fileTree("graphics"), rootProject.file("tools/gpu.sh"),
+        rootProject.fileTree("compositor"), rootProject.file("tools/wayland.sh"), fileTree("src/main/jniLibs"),
         rootProject.file("tools/prepare-gpu.sh"), rootProject.file("tools/runtime.sh"),
         rootProject.file("build/debian/packages.sha256"))
     outputs.dir(layout.buildDirectory.dir("graphics"))
+    outputs.dir(layout.buildDirectory.dir("wayland"))
     commandLine("bash", "tools/gpu.sh")
 }
 tasks.named("preBuild") { dependsOn(prepareGpu) }

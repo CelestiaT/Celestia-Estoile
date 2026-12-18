@@ -2,6 +2,7 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <application android:label="Celestia-Estoile" android:allowBackup="false"
         android:theme="@android:style/Theme.Material.NoActionBar">
+        <activity android:name=".WaylandActivity" android:screenOrientation="sensorLandscape" android:exported="false"/>
         <activity android:name=".TerminalActivity" android:screenOrientation="sensorLandscape"
             android:windowSoftInputMode="adjustResize" android:exported="false"/>
         <activity android:name=".MainActivity" android:screenOrientation="sensorLandscape"

@@ -1,0 +1,186 @@
+// Single-window protocol probe. Only the Wayland worker calls these functions.
+#include <jni.h>
+#include <wayland-server.h>
+#include "xdg-shell-server-protocol.h"
+
+#define JNI(name) JNIEXPORT jint JNICALL Java_org_celestia_estoile_WaylandBridge_##name
+#define ARGS struct wl_client *client, struct wl_resource *resource
+typedef struct wl_resource Resource;
+static struct wl_display *display;
+static struct wl_client *owner;
+static Resource *surface, *xdg, *top, *pointer, *touch, *keyboard, *buffer, *callback;
+static struct wl_listener gone;
+static int width, height, keyfd, configured, dirty, focused;
+static uint32_t serial, now;
+// Valid only for the duration of step().
+static JNIEnv *env;
+static jintArray pixels;
+
+static void drop(Resource *r) {
+    Resource **slot = wl_resource_get_user_data(r);
+    if (slot) *slot = NULL;
+}
+
+static Resource *create(struct wl_client *client, uint32_t id, const struct wl_interface *type,
+                        const void *impl, Resource **slot) {
+    if (client != owner || (slot && *slot)) {
+        wl_client_post_implementation_error(client, "single window only");
+        return NULL;
+    }
+    Resource *r = wl_resource_create(client, type, 1, id);
+    if (!r) {
+        wl_client_post_no_memory(client);
+        return NULL;
+    }
+    if (slot) *slot = r;
+    wl_resource_set_implementation(r, impl, slot, drop);
+    return r;
+}
+
+static void destroy(ARGS) { wl_resource_destroy(resource); }
+static void forget(struct wl_listener *listener, void *data) {
+    if (buffer) wl_list_remove(&gone.link);
+    buffer = NULL;
+}
+static void attach(ARGS, Resource *next, int32_t x, int32_t y) {
+    forget(NULL, NULL);
+    buffer = next;
+    if (buffer) wl_resource_add_destroy_listener(buffer, &gone);
+}
+static void damage(ARGS, int32_t x, int32_t y, int32_t w, int32_t h) {}
+static void frame(ARGS, uint32_t id) {
+    create(client, id, &wl_callback_interface, NULL, &callback);
+}
+static uint32_t next_serial(void) { return wl_display_next_serial(display); }
+
+static void commit(ARGS) {
+    struct wl_array empty = {0};
+    if (!serial && top && xdg) {
+        serial = next_serial();
+        xdg_toplevel_send_configure(top, width, height, &empty);
+        xdg_surface_send_configure(xdg, serial);
+    }
+    if (buffer) {
+        struct wl_shm_buffer *b = wl_shm_buffer_get(buffer);
+        if (!configured || !b || wl_shm_buffer_get_width(b) != width ||
+            wl_shm_buffer_get_height(b) != height || wl_shm_buffer_get_stride(b) != width*4 ||
+            wl_shm_buffer_get_format(b) != WL_SHM_FORMAT_XRGB8888) {
+            wl_client_post_implementation_error(client, "expected configured XRGB8888 frame");
+            return;
+        }
+        wl_shm_buffer_begin_access(b);
+        (*env)->SetIntArrayRegion(env, pixels, 0, width*height, wl_shm_buffer_get_data(b));
+        wl_shm_buffer_end_access(b);
+        wl_buffer_send_release(buffer);
+        forget(NULL, NULL);
+        dirty = 1;
+        if (!focused) {
+            if (pointer) wl_pointer_send_enter(pointer, next_serial(), surface, 0, 0);
+            if (keyboard) wl_keyboard_send_enter(keyboard, next_serial(), surface, &empty);
+            focused = 1;
+        }
+    }
+    if (callback) {
+        wl_callback_send_done(callback, now);
+        wl_resource_destroy(callback);
+    }
+}
+static const struct wl_surface_interface surface_ops = {
+    .destroy=destroy, .attach=attach, .damage=damage, .frame=frame, .commit=commit
+};
+static void make_surface(ARGS, uint32_t id) {
+    create(client, id, &wl_surface_interface, &surface_ops, &surface);
+}
+static const struct wl_compositor_interface compositor_ops = {.create_surface=make_surface};
+
+static void title(ARGS, const char *s) {}
+static const struct xdg_toplevel_interface top_ops = {
+    .destroy=destroy, .set_title=title, .set_app_id=title
+};
+static void toplevel(ARGS, uint32_t id) {
+    create(client, id, &xdg_toplevel_interface, &top_ops, &top);
+}
+static void ack(ARGS, uint32_t value) { configured = serial && serial == value; }
+static const struct xdg_surface_interface xdg_ops = {
+    .destroy=destroy, .get_toplevel=toplevel, .ack_configure=ack
+};
+static void role(ARGS, uint32_t id, Resource *r) {
+    if (r != surface) wl_client_post_implementation_error(client, "unknown surface");
+    else create(client, id, &xdg_surface_interface, &xdg_ops, &xdg);
+}
+static const struct xdg_wm_base_interface wm_ops = {.destroy=destroy, .get_xdg_surface=role};
+static void get_pointer(ARGS, uint32_t id) {
+    create(client, id, &wl_pointer_interface, NULL, &pointer);
+}
+static void get_touch(ARGS, uint32_t id) {
+    create(client, id, &wl_touch_interface, NULL, &touch);
+}
+static void get_keyboard(ARGS, uint32_t id) {
+    if (create(client, id, &wl_keyboard_interface, NULL, &keyboard))
+        wl_keyboard_send_keymap(keyboard, WL_KEYBOARD_KEYMAP_FORMAT_NO_KEYMAP, keyfd, 0);
+}
+static const struct wl_seat_interface seat_ops = {
+    .get_pointer=get_pointer, .get_touch=get_touch, .get_keyboard=get_keyboard
+};
+static void bind_global(struct wl_client *client, void *data, uint32_t version, uint32_t id) {
+    if (!owner) owner = client;
+    if (data == &wl_seat_interface) {
+        Resource *seat = create(client, id, data, &seat_ops, NULL);
+        if (seat) wl_seat_send_capabilities(seat, WL_SEAT_CAPABILITY_POINTER |
+            WL_SEAT_CAPABILITY_KEYBOARD | WL_SEAT_CAPABILITY_TOUCH);
+    } else create(client, id, data, data == &wl_compositor_interface ?
+                  (const void *)&compositor_ops : (const void *)&wm_ops, NULL);
+}
+static int publish(const struct wl_interface *type) {
+    return wl_global_create(display, type, 1, (void *)type, bind_global) != NULL;
+}
+JNI(close)(JNIEnv *e, jobject self) {
+    if (display) {
+        forget(NULL, NULL);
+        wl_display_destroy_clients(display);
+        wl_display_destroy(display);
+    }
+    display = NULL;
+    owner = NULL;
+    return 0;
+}
+JNI(open)(JNIEnv *e, jobject self, jstring path, jint w, jint h, jint fd) {
+    width = w; height = h; keyfd = fd;
+    serial = configured = focused = 0;
+    gone.notify = forget;
+    display = wl_display_create();
+    if (!display || wl_display_init_shm(display) || !publish(&wl_compositor_interface) ||
+        !publish(&xdg_wm_base_interface) || !publish(&wl_seat_interface)) return -1;
+    const char *name = (*e)->GetStringUTFChars(e, path, NULL);
+    if (!name) return -1;
+    int result = wl_display_add_socket(display, name);
+    (*e)->ReleaseStringUTFChars(e, path, name);
+    return result;
+}
+JNI(step)(JNIEnv *e, jobject self, jintArray dst, jint time) {
+    if ((*e)->GetArrayLength(e, dst) != width*height) return -1;
+    env = e; pixels = dst; now = time; dirty = 0;
+    wl_display_flush_clients(display);
+    int rc = wl_event_loop_dispatch(wl_display_get_event_loop(display), 12);
+    pixels = NULL; env = NULL;
+    wl_display_flush_clients(display);
+    return rc < 0 ? -1 : dirty;
+}
+JNI(input)(JNIEnv *e, jobject self, jint kind, jint x, jint y, jint code, jint time) {
+    if (!focused || !surface) return 0;
+    wl_fixed_t fx = wl_fixed_from_int(x), fy = wl_fixed_from_int(y);
+    if (touch && kind <= 3) {
+        if (kind == 0) wl_touch_send_down(touch, next_serial(), time, surface, 0, fx, fy);
+        if (kind == 1) wl_touch_send_motion(touch, time, 0, fx, fy);
+        if (kind == 2) wl_touch_send_up(touch, next_serial(), time, 0);
+        if (kind == 3) wl_touch_send_cancel(touch);
+        else wl_touch_send_frame(touch);
+    }
+    if (pointer && kind >= 4 && kind <= 6) {
+        wl_pointer_send_motion(pointer, time, fx, fy);
+        if (kind != 4) wl_pointer_send_button(pointer, next_serial(), time, code, kind == 5);
+    }
+    if (keyboard && (kind == 7 || kind == 8))
+        wl_keyboard_send_key(keyboard, next_serial(), time, code, kind == 7);
+    return 0;
+}

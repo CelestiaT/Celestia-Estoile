@@ -1,6 +1,6 @@
 # Celestia-Estoile
 
-面向 Snapdragon 888 / Adreno 660 的横屏 Debian 13 桌面移植。当前版本 0.3.0-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制和 DMA-BUF 导出。Wayland 合成与 KDE 尚未集成。详见 [移植计划](Celestia-Estoile-Plan.md)。
+面向 Snapdragon 888 / Adreno 660 的横屏 Debian 13 桌面移植。当前版本 0.4.0-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制、DMA-BUF 导出和 Wayland 单窗口显示与输入。KWin 与 Plasma 尚未集成。详见 [移植计划](Celestia-Estoile-Plan.md)。
 
 ## 使用终端
 
@@ -20,11 +20,19 @@
 
 右侧用主动笔试写。笔迹粗细反映压力，左侧显示原始压力、倾角、按 Slate 坐标约定分解的 X/Y 和历史采样条数。双指轻触可清空。用户已确认目标平板试写正常。该界面不验证嵌套 Wayland 的压感转发。
 
+## Wayland 单窗口测试
+
+点「启动 Wayland 测试」。触摸或用鼠标移动准星，按住时圆环变橙色，松开恢复青色。方向键每次移动 25 个逻辑像素，空格回到中心。按 Home 后从应用图标返回会保留画面，点「返回」结束会话。
+
+Android 端在应用私有目录 files/trixie/run/estoile 创建 wayland-0。Debian 普通用户进程通过 NativeGuest 访问 /run/estoile，使用 glibc 版 libwayland-client 与服务端协商 xdg-shell 配置，向 wl_shm 提交 1200 × 750 的 XRGB8888 缓冲区。Android 复制像素后释放缓冲区，通过 Bitmap 和 SurfaceView 等比显示。该测试只支持配套客户端的协议子集、单指、指针和五个测试按键，笔暂作指针。诊断日志仅在应用缓存中保留本次会话前 4096 条输入事件。
+
+目标平板解锁并保持默认横屏布局后，运行 `python3 tests/wayland.py "$ANDROID_SERIAL"`。需要 Python Pillow。脚本会冷启动应用，请先保存终端工作。脚本按 2800 × 1840 屏幕和默认系统栏尺寸检查客户端坐标与截图，最后停留在测试窗口。
+
 ## Adreno 660 图形验证
 
 点击「验证 Adreno 660 离屏绘制」。测试以普通用户启动 Debian 的 glibc 和 Vulkan loader，先检查 Debian Mesa 25.0.7 的 Freedreno，再在前者不可用时测试 DD-Turnip 0.3.4。两者都通过进程级 VK_DRIVER_FILES 选择，库解压到应用缓存，不替换 Debian 系统库。测试结果仅适用于此启动路径，普通 Bash 下未配置全局 Vulkan 驱动。
 
-测试绘制覆盖整个 256 × 256 图像的三角形。片元着色器将坐标写入红绿通道，将方格奇偶性写入蓝通道。程序等待 fence，回读 RGBA8 并逐像素比较，再单独绘制线性图像，导出 DMA-BUF，执行 CPU 读同步并按实际行距逐行比对。首张图通过 CPU 回读交给 Android ImageView 预览。尚未验证跨进程缓冲区导入、Wayland 上屏或零拷贝。驱动报告的 Vulkan 版本来自 Linux 用户空间，首页系统值来自 Android PackageManager。
+测试绘制覆盖整个 256 × 256 图像的三角形。片元着色器将坐标写入红绿通道，将方格奇偶性写入蓝通道。程序等待 fence，回读 RGBA8 并逐像素比较，再单独绘制线性图像，导出 DMA-BUF，执行 CPU 读同步并按实际行距逐行比对。首张图通过 CPU 回读交给 Android ImageView 预览。GPU 路径尚未验证跨进程缓冲区导入、Wayland 上屏或零拷贝。驱动报告的 Vulkan 版本来自 Linux 用户空间，首页系统值来自 Android PackageManager。
 
 已连接且解锁的调试平板可执行以下测试。脚本只冷启动本应用，通过 ADB 取回原始像素并独立计算期望值。
 
@@ -59,11 +67,16 @@ QEMU_AARCH64="$PWD/build/usr/bin/qemu-aarch64" tools/verify.sh
 
 - Termux App 0.118.0 的 [terminal-emulator 和 terminal-view](https://github.com/termux/termux-app/tree/v0.118.0)，使用 JitPack 构建产物。
 
+- Android 版 libwayland-server.so、libffi.so、服务端头文件与 xdg-shell 生成文件来自本地 DroidDeck 的 waylandcomp 和 jniLibs。许可见 [Wayland](compositor/NOTICE-wayland)、[libffi](compositor/NOTICE-ffi) 和生成文件头。Debian 客户端库与开发包由 graphics/debian.lock 固定。
 - DroidDeck effe93d04 的 tools/nativeguest、tools/linuxfs/preload/guest_dns.h、ddexec.c、ElfSeccompPatch.kt 和 GuestNameService.kt。保留 [上游许可](LICENSE) 和 [NativeGuest 许可](runtime/nativeguest/LICENSE)。启动器入口改为汇编，兼容 GCC ARM64。Kotlin 包名调整为 org.celestia.estoile。上游目录中的说明仅描述原项目。
 - Celestia-Slate f0c68b8 的 DrawingCanvas.kt 提供笔压归一化和倾角坐标约定。这里使用本地 MotionEvent 历史采样，无需远端 TCP 或 uinput。
 - Gradle Wrapper 沿用 Celestia-Slate 的 9.1.0 配置。Debian 二进制来自官方 trixie 主仓库。调试包用于本地验证，公开分发前还需整理对应源码与各包授权。
 
 ## DBY2-W00 真机验证记录
+
+### 0.4.0-dev
+
+2026-12-18，调试 APK SHA256 为 `54732860cc57a2dd35204472109ff899c2bbf5759f392d675593a9effe9441b6`。干净构建、签名、主机测试、Debian 与 GPU 真机回归通过。两轮 Wayland 自动测试均通过。ADB 注入触摸、滑动、鼠标点击、方向键和空格，核对客户端事件与准星位置。后台恢复前后 2656 × 1660 视口逐像素相同。退出后验证套接字已移除，再打开成功。外接实物键鼠和笔在此窗口的手感仍待人工确认。
 
 ### 0.3.0-dev
 

@@ -10,6 +10,7 @@ done < graphics/debian.lock
 glslc -mfmt=c graphics/fullscreen.vert -o "$tmp/vertex.inc"
 glslc -mfmt=c graphics/tiles.frag -o "$tmp/fragment.inc"
 export PATH=$PWD/build/cross/usr/bin:$PATH LD_LIBRARY_PATH=$PWD/build/cross/usr/lib/x86_64-linux-gnu
+bash tools/wayland.sh "$tmp"
 guest-gcc -O2 -Wall -Wextra -Werror -I"$tmp/usr/include" -I"$tmp" graphics/probe.c \
     -L"$tmp/usr/lib/aarch64-linux-gnu" -lvulkan -o "$tmp/gpu-probe"
 python3 - "$tmp" <<'PY'

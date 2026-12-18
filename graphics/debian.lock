@@ -17,3 +17,4 @@ libvulkan-dev 3244f0422d3c5cf14f5d13bc48a0cae7786d94ea0ceff22414c094388666e70d p
 libvulkan1 f5f576d8b9e5703702a9f3254c8c5d130bef17da9db4aecd46ba86cec7a08930 pool/main/v/vulkan-loader/libvulkan1_1.4.309.0-1_arm64.deb
 libwayland-client0 8abdc649e46470548c545f827e16f52e1bc16d05d4a3794e6dedb2d74ce58c9a pool/main/w/wayland/libwayland-client0_1.23.1-3_arm64.deb
 libxcb-keysyms1 aa1d09f42d23dc8fb4d7e6069d8d15fe20080f8574321220bcf0d028c8e7a57f pool/main/x/xcb-util-keysyms/libxcb-keysyms1_0.4.1-1_arm64.deb
+libwayland-dev 0f93e9f114479730d172c244289b983959159d22c1eeb954bead49a4e6072af2 pool/main/w/wayland/libwayland-dev_1.23.1-3_arm64.deb

@@ -54,6 +54,13 @@ class MainActivity : Activity() {
         terminal("APT 维护终端 · 模拟 root", true)
         val gpu = Button(this).apply { text = "验证 Adreno 660 离屏绘制" }
         panel.addView(gpu)
+        panel.addView(Button(this).apply {
+            text = "启动 Wayland 测试"
+            setOnClickListener {
+                startActivity(android.content.Intent(this@MainActivity, WaylandActivity::class.java)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            }
+        })
         val log = label("",14f)
         val preview = ImageView(this).apply {
             visibility = View.GONE

@@ -1,6 +1,6 @@
 # Celestia-Estoile 移植方案
 
-设计基线为本地 DroidDeck 提交 `effe93d04`。本文是设计与验收计划，尚无目标机测量结果。保留 DroidDeck 目录供源码对照，后续在工作区根目录建立独立应用和构建入口。
+设计基线为本地 DroidDeck 提交 `effe93d04`。独立应用和构建入口位于工作区根目录，保留 DroidDeck 目录供源码对照。实测结果见文末及 README。
 
 ## 1. 产品范围
 
@@ -97,4 +97,8 @@
 
 2026-12-18 在 DBY2-W00 上完成 M2a。Debian 原版 Freedreno 在本次配置中未枚举到 GPU。选择 Linux DD-Turnip 0.3.4 作为后续测试基线，已验证图形队列提交、实际 KGSL 文件描述符、离屏渲染、回读和线性 DMA-BUF 导出。详见 [M2a 记录](README.md#030-dev)。
 
-下一项 M2b 先让真正的 Wayland 客户端通过私有 wayland-0 套接字提交 wl_shm 图案，验证 Android Surface 显示、缩放、退后台恢复和输入坐标。随后 M2c 再测试跨进程传递 DMA-BUF 文件描述符、Android 导入、同步与释放。当前 ImageView 预览仅验证了 CPU 回读路径。手写笔的压力与倾角主观校准在 M2d 进行。
+## 7. M2b 真机结论与 M2c 入口
+
+2026-12-18，DBY2-W00 已完成单窗口 wl_shm 上屏、等比缩放、输入和 Surface 重建验证。见 [M2b 记录](README.md#040-dev)。当前服务端只实现测试所需的 Wayland v1 接口子集，使用 CPU 拷贝。尚未接入通用桌面客户端、完整键盘映射或 tablet-v2。
+
+M2c 先将 M2a 的线性 DMA-BUF 导出和 M2b 的跨进程显示结合，核对格式、行距、偏移量、同步与释放。先验证 Android 导入能力和像素正确性，再扩展 linux-dmabuf 协议并验证 Zink 与嵌套 KWin。保留 wl_shm 作为对照。压力和倾角的端到端校准留在 M2d。
