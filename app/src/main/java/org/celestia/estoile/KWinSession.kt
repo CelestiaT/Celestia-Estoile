@@ -3,6 +3,10 @@ package org.celestia.estoile
 import android.content.Context
 import android.os.ParcelFileDescriptor
 import android.system.Os
+import android.os.SystemClock
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import org.json.JSONArray
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -39,7 +43,43 @@ internal class KWinSession(
     private var writer: Thread? = null
     @Volatile private var penError: Throwable? = null
 
+    // Nested KWin receives input in logical coordinates. Its outer Wayland
+    // buffer scale is ceil(scale), so it cannot represent e.g. 110%.
+    private val config = File(root, "home/celestia/.config/kwinoutputconfig.json")
+    var scale = 1f
+        private set
+    private var lastConfig = -1L
+    private var nextCheck = 0L
+
+    private fun updateScale() {
+        val now = SystemClock.uptimeMillis()
+        if (!plasma || now < nextCheck) return
+        nextCheck = now + 150
+        val modified = config.lastModified()
+        if (modified == lastConfig) return
+        if (!config.isFile) return
+        val value = runCatching {
+            val entries = JSONArray(config.readText())
+            val outputs = (0 until entries.length()).map { entries.getJSONObject(it) }
+                .first { it.optString("name") == "outputs" }.getJSONArray("data")
+            (0 until outputs.length()).map { outputs.getJSONObject(it) }
+                .first { it.optString("connectorName") == "WL-0" }.optDouble("scale", 1.0)
+        }.getOrNull() ?: return
+        if (value > 0 && value <= 5) scale = value.toFloat()
+        lastConfig = modified
+    }
+
+    fun input(kind: Int, x: Int, y: Int, code: Int, time: Int) {
+        WaylandBridge.input(kind, (x / scale).toInt(), (y / scale).toInt(), code, time)
+    }
+
     fun writePen(bytes: ByteArray) {
+        if (scale != 1f) {
+            val sample = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+            // Sample.x/y follow the int64 timestamp and int32 phase.
+            sample.putFloat(12, sample.getFloat(12) / scale)
+            sample.putFloat(16, sample.getFloat(16) / scale)
+        }
         check(samples.offer(bytes)) { "数位笔队列已满" }
     }
 
@@ -212,6 +252,7 @@ internal class KWinSession(
     }
 
     fun tick() {
+        updateScale()
         penError?.let { throw it }
         check(bus?.isAlive == true) { "D-Bus 已退出" }
         if (inner == null && File(run,"wayland-1").exists()) {

@@ -216,3 +216,9 @@ Android 负责外层 wayland-0 和进程生命周期。会话私有 D-Bus 提供
 本轮在现有 M3b 桌面中增量安装 Debian 13 ARM64 软件包。System Settings 与 KScreen 提供偏好设置，硬件相关模块受 Android 权限、系统总线和嵌套输出限制。Dolphin、KWrite 与 Firefox ESR 使用 Debian main。KWrite 依赖 Kate，保留两个入口，文本及常用源代码默认由 KWrite 打开。未加入 Konsole。复用 GuestNameService 响应桌面应用 DNS 请求。
 
 Ghostty 1.4.0 使用独立的社区发行包，锁定下载摘要与 ELF 摘要。DBY2-W00 的 5.4 内核上，原版启动后很快报告子进程已结束。适配副本对 libxev 的 pidfd_open 调用改用零标志，保留进程退出轮询。只对已核对的 ARM64 构建生效。更新 Ghostty 时应重新验证，禁止对未知版本直接套用。实际键鼠、面板拖动、中文输入、跨应用保存和重开后的布局保留继续待测。
+
+## 19. 嵌套输出缩放和输入设备
+
+DBY2-W00 的用户验证表明，1920 × 1200 基本可接受，日常操作还算流畅，M-Pencil 基本准确。应用深入验证因 Scale 故障中断。KDE 保存 WL-0 的 1.1 缩放后，KWin 在同一物理尺寸的输出上提交整数缓冲缩放 2。外层原先以 scale 1 only 拒绝，Wayland 断开后 KWin 以 134 退出。PipeWire 缺失 client.conf 的警告在正常启动时也存在。
+
+0.13.1-dev 保持物理尺寸检查，接受正整数缓冲缩放，缩放帧走完整像素转换。单输出输入按 kwinoutputconfig.json 中 WL-0 的实际缩放映射。调试仪器和 Activity 在同一进程共享原生 display，必须互斥。手指经 wl_touch 进入 KWin，M-Pencil 由预加载模块注册为 KWin InputDevice，压力和倾角独立转发。两者均未经过 libinput 后端的 D-Bus InputDeviceManager。KDE 设置页的设备列表为空与输入事件能否到达应用需分别判断。

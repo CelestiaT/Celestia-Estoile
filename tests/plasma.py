@@ -33,6 +33,9 @@ def difference(a, b, box):
 
 extended = '--apps' in sys.argv[2:]
 options = ['-e', 'apps', 'yes'] if extended else []
+scale_test = '--scale' in sys.argv[2:]
+if scale_test:
+    options.extend(['-e', 'scale', 'yes'])
 result = subprocess.check_output(adb + ['shell', 'am', 'instrument', '-w', *options, app + '/.PlasmaTest'],
                                  text=True, timeout=160)
 assert 'INSTRUMENTATION_CODE: -1' in result and 'frames=' in result, result
@@ -42,6 +45,11 @@ assert difference(desktop, menu, (14, 640, 640, 1100)) > 30, 'Kickoff did not op
 assert difference(menu, apps, (260, 685, 630, 845)) > 2, 'Applications view did not change'
 assert difference(sky, day, (0, 0, 1920, 1120)) > 40, 'Sky did not switch scenes'
 assert difference(returned, desktop, (0, 0, 1920, 1120)) < 4, 'Desktop did not return'
+if scale_test:
+    scaled, opened = capture('scaled'), capture('scaled-menu')
+    assert 'restored=' in result
+    assert difference(scaled, opened, (14, 640, 640, 1100)) > 30, 'Menu did not open after scaling'
+    print('Live scaling and restoration passed')
 if extended:
     for service in ('org.kde.kwrite', 'org.kde.dolphin', 'org.kde.systemsettings'):
         assert service in result, result

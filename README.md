@@ -1,6 +1,6 @@
 # Celestia-Estoile
 
-面向 Snapdragon 888 / Adreno 660 的横屏 Debian 13 桌面移植。当前版本 0.13.0-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制、DMA-BUF 跨进程传递、Turnip 直接渲染到 Android HardwareBuffer、Wayland 单窗口输入、linux-dmabuf 连续呈现、Zink 桌面 OpenGL 窗口、嵌套 KWin 6 和 Qt Quick 中文窗口。现已在应用私有目录运行 Plasma 6 Wayland 桌面并从启动器打开「天光」。详见 [移植计划](Celestia-Estoile-Plan.md)。
+面向 Snapdragon 888 / Adreno 660 的横屏 Debian 13 桌面移植。当前版本 0.13.1-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制、DMA-BUF 跨进程传递、Turnip 直接渲染到 Android HardwareBuffer、Wayland 单窗口输入、linux-dmabuf 连续呈现、Zink 桌面 OpenGL 窗口、嵌套 KWin 6 和 Qt Quick 中文窗口。现已在应用私有目录运行 Plasma 6 Wayland 桌面并从启动器打开「天光」。详见 [移植计划](Celestia-Estoile-Plan.md)。
 
 当前进度见 [M3 Plasma 6 桌面实施计划](Celestia-Estoile-Plan.md#15-m3-plasma-6-桌面实施计划)。
 
@@ -130,6 +130,8 @@ QEMU_AARCH64="$PWD/build/usr/bin/qemu-aarch64" tools/desktop-check.sh
 
 主界面「桌面分辨率」提供 1280 × 800、1600 × 1000、1920 × 1200（默认）、2240 × 1400、2560 × 1600。用左上角「返回」退出会话后选择，重新进入生效。KDE 的 System Settings 管理桌面偏好，嵌套输出尺寸由 Android 端决定。分辨率越高，软件合成成本越高。
 
+KDE 的 Scale 控制逻辑缩放。Android 主界面控制输出像素数。在已有 110% 配置的设备上，覆盖安装 0.13.1-dev 即可恢复启动，无需清除数据或重装 Debian。触摸和笔坐标按 WL-0 的逻辑缩放换算。系统设置中的触屏和数位板页枚举 libinput 管理的设备，无法配置 Android 转发的触摸或 M-Pencil。
+
 M3b 已安装的设备请退出桌面，在重新构建并覆盖安装 APK 后执行 `tools/prepare-plasma.sh` 和 `tools/upgrade-plasma.sh "$SERIAL"`，原有 HOME 保留。KWrite 默认处理纯文本与常用代码，Debian 依赖的 Kate 也在菜单中。Dolphin 管理文件。Android 的 Debian 终端继续可用。
 
 新设备须先按下节构建 debug APK，平板预留至少 3 GiB 空间。以下命令从仓库根目录执行，SERIAL 为 adb devices 中的设备序列号。
@@ -183,6 +185,10 @@ QEMU_AARCH64="$PWD/build/usr/bin/qemu-aarch64" tools/verify.sh
 - Gradle Wrapper 沿用 Celestia-Slate 的 9.1.0 配置。Debian 二进制来自官方 trixie 主仓库。调试包用于本地验证，公开分发前还需整理对应源码与各包授权。
 
 ## DBY2-W00 真机验证记录
+
+### 0.13.1-dev
+
+修复非整数缩放导致的启动循环。调试时请先保存并退出桌面，再执行 `python3 tests/plasma.py "$SERIAL" --scale`。该测试重启应用，临时切换 WL-0 缩放，检查菜单并在正常退出前恢复原值。运行期间不要手动启动桌面。强制中止测试可能保留临时缩放。
 
 ### 0.13.0-dev
 

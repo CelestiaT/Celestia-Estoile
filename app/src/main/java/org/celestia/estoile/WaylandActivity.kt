@@ -20,6 +20,18 @@ internal object WaylandBridge {
         System.loadLibrary("wayland-server")
         System.loadLibrary("estoilewayland")
     }
+    // server.c owns one display per process. The debug instrumentation and
+    // the activity use different threads but must never pump it concurrently.
+    private val active = java.util.concurrent.atomic.AtomicBoolean()
+    fun exclusive(block: () -> Unit) {
+        check(active.compareAndSet(false, true)) { "已有 Wayland 会话在运行，请等待它退出" }
+        try {
+            block()
+        } finally {
+            active.set(false)
+        }
+    }
+
     external fun open(path: String, width: Int, height: Int, fd: Int): Int
     external fun step(bitmap: Bitmap?, time: Int, timeout: Int): Int
     external fun input(kind: Int, x: Int, y: Int, code: Int, time: Int): Int
@@ -81,7 +93,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         view.requestFocus()
         worker.execute {
             try {
-                session()
+                WaylandBridge.exclusive { session() }
             } catch (error: Throwable) {
                 Log.e(TAG, "session failed", error)
                 runOnUiThread { status.text = "Wayland 启动失败 · ${error.message}" }
@@ -123,7 +135,9 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
 
     private fun send(kind: Int, x: Int, y: Int, code: Int = 0) {
         val time = SystemClock.uptimeMillis().toInt()
-        queue.add { WaylandBridge.input(kind, x, y, code, time) }
+        queue.add {
+            penSession?.input(kind, x, y, code, time) ?: WaylandBridge.input(kind, x, y, code, time)
+        }
     }
 
     override fun onPause() {
@@ -333,7 +347,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                 Thread.sleep(40)
                 continue
             }
-            check(client.isAlive) { "exit ${client.exitValue()} · ${log.readText().takeLast(150)}" }
+            check(client.isAlive) { "exit ${client.exitValue()} · ${log.readLines().takeLast(2).joinToString(" ").takeLast(150)}" }
             desktop?.tick()
             while (true) (queue.poll() ?: break).invoke()
             val now = SystemClock.uptimeMillis()

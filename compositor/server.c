@@ -77,6 +77,7 @@ static void attach(ARGS, Resource *next, int32_t x, int32_t y) {
 // Both surface and buffer damage are in pixels at scale 1, normal transform.
 // The worker retains one Bitmap for the session. Always copy the first frame.
 static int left, right, upper, lower, have_frame;
+static int pending_scale, current_scale;
 static void ignore_rect(ARGS, int32_t x, int32_t y, int32_t w, int32_t h) {}
 static void damage(ARGS, int32_t x, int32_t y, int32_t w, int32_t h) {
     if (resource != surface || w <= 0 || h <= 0 || x >= width || y >= height) return;
@@ -110,6 +111,10 @@ static void commit(ARGS) {
         xdg_toplevel_send_configure(top, width, height, &empty);
         xdg_surface_send_configure(xdg, serial);
     }
+    // This host displays one fixed-size output in physical pixels. KWin
+    // keeps the mode-sized buffer and rounds its logical scale up for wl_surface.
+    if (current_scale != pending_scale) have_frame = 0;
+    current_scale = pending_scale;
     if (buffer) {
         struct wl_shm_buffer *b = wl_shm_buffer_get(buffer);
         if (!configured || (b && (wl_shm_buffer_get_width(b) != width ||
@@ -148,7 +153,7 @@ static void commit(ARGS) {
                 const uint32_t *src = wl_shm_buffer_get_data(b);
                 uint32_t *restrict dst = out;
                 // Wayland XRGB8888 (little-endian BGRA) to Android RGBA_8888.
-                if (!have_frame || left >= right || upper >= lower) {
+                if (!have_frame || current_scale != 1 || left >= right || upper >= lower) {
                     left = upper = 0;
                     right = width;
                     lower = height;
@@ -182,8 +187,11 @@ static void commit(ARGS) {
 }
 static void region(ARGS, Resource *r) {}
 static void scale(ARGS, int32_t value) {
-    if (resource != cursor && value != 1)
-        wl_resource_post_error(resource, WL_SURFACE_ERROR_INVALID_SCALE, "scale 1 only");
+    if (value <= 0) {
+        wl_resource_post_error(resource, WL_SURFACE_ERROR_INVALID_SCALE, "nonpositive scale");
+    } else if (resource == surface) {
+        pending_scale = value;
+    }
 }
 static void transform(ARGS, int32_t value) {
     if (value != WL_OUTPUT_TRANSFORM_NORMAL)
@@ -265,6 +273,7 @@ JNI(close)(JNIEnv *e, jobject self) {
 }
 JNI(open)(JNIEnv *e, jobject self, jstring path, jint w, jint h, jint fd) {
     width = w; height = h; keyfd = fd;
+    current_scale = pending_scale = 1;
     serial = configured = focused = committed = have_frame = 0;
     gone.notify = forget;
     display = wl_display_create();
