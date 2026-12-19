@@ -265,3 +265,45 @@ DBY2-W00 上增量包约 102 MiB。部署后 70,618 个普通文件通过 SHA-25
 125% 缩放测试共 184 帧，33 个指针运动采样帧中固定背景区域变化为 0。应用测试的主机驱动收到 SIGTERM，设备端继续执行，已另行取回本轮截图核对。KWrite 打开 Python 文件，Dolphin 显示 HOME，Gwenview 打开图片，Ghostty 中输入 pwd 得到用户目录，Firefox 显示本地 HTML，Krita 显示启动页。Krita 有 ExecutableAllocator 权限警告，未验证绘画。后加的应用截图差异断言待下轮完整串跑。
 
 现阶段仍是独立候选。后续需在副本上验证 Ghostty 内 APT 事务、安装后的 MIME 与桌面索引刷新、签名及保护策略、用户数据迁移、切换和回滚。不要在原日用目录运行 apt install。
+
+## 11. M4d 桌面内的包管理试验
+
+### 与 DroidDeck 的对照
+
+复核 DroidDeck effe93d04 的 tools/ubuntu/setup.sh、apt/apt.conf.d/50droiddeck、overlay-runtime/usr/local/bin/{apt,apt-get,sudo}、usr/share/droiddeck/apt/{remember,restore}，以及 tools/linuxfs 下的 droiddeck-root、tools/nativeguest/hook 下的 env.c、exec.c、handoff.c 和 test_native_hook_user_mode.py。
+
+- DroidDeck 的命令包装器识别写操作，自动调用 sudo。NativeGuest 的普通用户走一次性 DDNATV_BECOME，其他环境还有 root socket 路径。这里仅支持显式 sudo apt 和 sudo apt-get，保留当前终端，只在维护子进程切换模拟身份。模拟 root 与 celestia 仍共享同一 Android UID，不能用来隔离不可信包。
+- 沿用手动包基线及差集。DroidDeck 在 APT 钩子保存清单和源，桌面登录时再尝试恢复。本轮固定为 Debian 签名的本地测试源，不恢复第三方源。仅在维护入口完成事务与审计后更新 /var/lib/estoile/{manual,added}。尚未跟踪主动移除的基础包或恢复用户应用。
+- 在原生 APT 和 dpkg 锁之外用 flock 串行执行包装器。APT 升级及自动移除只允许模拟。dpkg 调用前使用 APT 协议 2 检查直接和间接变更，拒绝更换或移除保护清单内的包，包括同版本重装。该策略只适用于走这些配置的 APT，不能拦截任意手动 dpkg 操作。
+- NativeGuest 会跳过同名的 update-mime-database。候选包提供指向原工具的别名，需要时由维护进程显式刷新。返回普通用户后执行 kbuildsycoca6。当前没有处理所有图标、D-Bus 激活与字体缓存变化。
+- Ghostty 测试只存在于调试 APK。每个阶段都会重启测试会话，检查交互式 Zsh、PTY、身份、手动包变化和 KService 索引，使用 Dolphin 作为索引对照。KCalc 通过 KDE 应用入口启动。测试目录不得指向日用系统。
+
+### 复现步骤
+
+先准备第 10 节的干净独立桌面，构建并安装对应调试 APK。桌面与终端均退出时执行。下列命令在项目根目录运行，DEB 取构建输出末行。主机测试可加 --sdk，需提前完成第 9 节的软件包缓存。
+
+```sh
+tools/m4-apt-package.sh "$CORE" "$DESKTOP"
+python3 tests/m4-apt-policy.py
+tests/m4-apt-host.sh "$DESKTOP" "$DEB"
+tools/m4-apt-stage.sh "$SERIAL" "${DESKTOP##*/}" "$DEB"
+tests/m4-apt.sh "$SERIAL" "${DESKTOP##*/}"
+```
+
+离线仓库使用 Debian 2026-12-18 的原始 InRelease 和 ARM64 Packages.xz，索引包含完整 Sid，设备只放入 hello 和 kcalc 两个归档。索引有效期至 2026-12-25 08:09:25 UTC，保留有效期校验。过期后需要更新受信任的测试输入。此方案用于验证签名和事务，尚未提供长期可用的联网软件源。
+
+### 主机 ARM64 试验结果
+
+- 在完整桌面的 QEMU + NativeGuest 副本完成索引更新、安装、重装、卸载。hello 正常执行，KCalc 的桌面文件随安装出现并在卸载后移除。模拟篡改一份单独的 InRelease，sqv 拒绝签名，原受信索引仍可查询。保护钩子拒绝用锁定的本地归档重装 Bash。另在临时目录从 XML 成功生成 MIME 缓存。
+- 另一个完整桌面副本以普通用户执行 sudo apt-get 安装 build-essential、python3-venv、python3-pip、python3-dev、pipx、cargo、rustc、nodejs、npm、libnode-dev、pkg-config 和 libssl-dev。新增 440 个包，无升级或删除。最终 1,575 个已安装包的名称和版本与预期完全一致。
+- tests/m4-dev.sh 在该副本验证了 Python 3.14.11、venv、pip 26.3、本地 wheel、Node 24.24.0、npm 与 npx 12.2.3、GCC、Rust 与 Cargo 1.99.1。npm 离线脚本及 C、Rust 编译运行通过。该结果来自分步运行。自动化主机脚本从空副本完整跑过默认用例，尚未把 --sdk 参数从头再串跑。没有联网测试外部语言包管理器。
+
+### DBY2-W00 真机结果
+
+用已审计的独立桌面部署 estoile-apt，验证 /usr/local/bin/sudo 和 guard 的 dpkg 归属。持有维护锁时第二个请求退出码为 75。平板安装与卸载使用本地仓库，均在 Ghostty 的交互式 Zsh 中运行，终端为 /dev/pts/4，普通用户 UID 10312。
+
+1. sudo apt update、apt show hello、sudo apt -y install hello kcalc 成功。新增包清单含两项，hello 可执行，KDE 索引发现 KCalc，经 kioclient 打开并从截图确认计算器窗口。首轮仪器测试额外要求同名 D-Bus 服务，窗口已打开但该断言失败。已移除这一假设。窗口内容仍需人工看截图。
+2. 更新调试 APK 后重启同一候选，确认 hello 及 KCalc 索引保留。sudo apt-get -y reinstall hello kcalc 成功，KCalc 再次显示。
+3. 又一次重启后 sudo apt-get -y remove hello kcalc 成功。终端截图确认删除两项，KCalc 桌面文件与 KService 索引项消失，Dolphin 对照仍在，两项从手动新增清单移除。未验证已打开的启动器界面是否立即重绘。
+
+此轮未切换日用根、未迁移用户数据。下一步需处理签名快照在线分发和有效期、维护过程与 Android 会话的退出互斥、异常中断后的审计和恢复，以及可独立操作的用户入口。当前仅有调试 APK 可指定候选，不能在原桌面执行这些安装命令。

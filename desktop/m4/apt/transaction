@@ -1,0 +1,28 @@
+#!/bin/bash
+set -eu
+[[ $(id -u) == 0 ]]
+tool=$1 op=$2
+shift 2
+case $tool in apt|apt-get) ;; *) exit 2 ;; esac
+if [[ $op == update || $op == check ]]; then
+    exec "/usr/bin/$tool" -o APT::Update::Error-Mode=any "$op" "$@"
+fi
+state=/var/lib/estoile
+mkdir -p "$state"
+audit() {
+    dpkg --audit >"$state/audit"
+    if [[ -s $state/audit ]]; then cat "$state/audit" >&2; return 1; fi
+    apt-get check
+}
+audit
+"/usr/bin/$tool" "$op" "$@"
+audit
+apt-mark showmanual >"$state/manual.new"
+LC_ALL=C sort -o "$state/manual.new" "$state/manual.new"
+LC_ALL=C comm -13 /usr/share/estoile/base-manual "$state/manual.new" >"$state/added.new"
+mv "$state/manual.new" "$state/manual"
+mv "$state/added.new" "$state/added"
+# Invoke through the packaged alias. NativeGuest stubs the usual trigger name.
+if [[ ! -s /usr/share/mime/mime.cache || /usr/share/mime/packages -nt /usr/share/mime/mime.cache ]]; then
+    /usr/lib/estoile/refresh-mime /usr/share/mime
+fi

@@ -1,0 +1,49 @@
+#!/bin/bash
+# Guest convenience only. NativeGuest identities share one Android UID.
+set -eu
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+[[ ${1:-} != -- ]] || shift
+case ${1:-} in
+    apt|apt-get) tool=$1; shift ;;
+    *) echo "Usage: sudo apt|apt-get [options] operation [packages]" >&2; exit 2 ;;
+esac
+args=()
+simulate=0
+while [[ ${1:-} == -* ]]; do
+    case $1 in
+        -s|--simulate|--dry-run) simulate=1 ;;
+        -y|--yes|--assume-yes|--no-install-recommends|--no-remove|--reinstall|--purge|-q) ;;
+        *) echo "Unsupported APT option: $1" >&2; exit 2 ;;
+    esac
+    args+=("$1")
+    shift
+done
+op=${1:-}
+case $op in
+    update|check|install|remove|purge|reinstall) ;;
+    upgrade|dist-upgrade|full-upgrade|autoremove|autopurge)
+        echo "System changes are preview-only." >&2
+        simulate=1 ;;
+    *) echo "Use apt directly for queries. Unsupported operation: $op" >&2; exit 2 ;;
+esac
+shift
+for arg in "$@"; do
+    case $arg in
+        -s|--simulate|--dry-run) simulate=1 ;;
+        -y|--yes|--assume-yes|--no-install-recommends|--no-remove|--reinstall|--purge|-q) ;;
+        -*) echo "Unsupported APT option: $arg" >&2; exit 2 ;;
+    esac
+done
+if ((simulate)); then exec "/usr/bin/$tool" -s "${args[@]}" "$op" "$@"; fi
+[[ ${DDNATV_USER:-} == app ]] || { echo "Requires the desktop user" >&2; exit 1; }
+# Keep this shell in the desktop session. Only the maintenance child changes identity.
+exec 9>/run/estoile/apt.lock
+flock -n 9 || { echo "Another APT operation is active" >&2; exit 75; }
+(
+    unset APT_CONFIG XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS WAYLAND_DISPLAY DISPLAY LD_LIBRARY_PATH QT_PLUGIN_PATH QML_IMPORT_PATH
+    export HOME=/root LOGNAME=root USER=root SHELL=/bin/bash LC_ALL=C.UTF-8 DDNATV_BECOME=root
+    exec /bin/bash /usr/lib/estoile/transaction "$tool" "$op" "${args[@]}" "$@"
+)
+if [[ $op != update && $op != check && -n ${DBUS_SESSION_BUS_ADDRESS:-} ]]; then
+    kbuildsycoca6 --noincremental || { echo "Packages changed. KDE menu refresh failed." >&2; exit 1; }
+fi

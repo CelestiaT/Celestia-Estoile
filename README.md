@@ -4,7 +4,7 @@
 
 面向 Snapdragon 888 / Adreno 660 的横屏 Linux 桌面移植。已确定以固定 Debian Sid 快照构建下一版系统，独立终端仍为 Debian 13。0.16.0-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制、DMA-BUF 跨进程传递、Turnip 直接渲染到 Android HardwareBuffer、Wayland 单窗口输入、linux-dmabuf 连续呈现、Zink 桌面 OpenGL 窗口、嵌套 KWin 6 和 Qt Quick 中文窗口。现已在应用私有目录运行 Plasma 6 Wayland 桌面并从启动器打开「天光」。详见 [移植计划](Celestia-Estoile-Plan.md)。
 
-当前版本 0.17.0-dev，见 [M4 进度](M4-Plan.md)。第 9 节记录固定 Sid 开发工具实测，第 10 节记录完整 Plasma 候选的构建和调试。两个测试环境均与日用桌面分开。
+当前版本 0.17.0-dev，见 [M4 进度](M4-Plan.md)。第 9 节记录固定 Sid 开发工具实测，第 10 节记录完整 Plasma 候选的构建和调试，第 11 节记录 Ghostty 内的 APT 事务测试。测试环境均与日用桌面分开。
 
 ## 使用终端
 

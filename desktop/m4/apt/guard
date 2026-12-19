@@ -1,0 +1,15 @@
+#!/bin/bash
+# APT Pre-Install-Pkgs protocol 2 includes removals and implicit changes.
+set -eu
+read -r protocol
+[[ $protocol == 'VERSION 2' ]] || { echo "Unexpected APT hook protocol" >&2; exit 1; }
+while IFS= read -r line; do [[ -n $line ]] || break; done
+declare -A protected
+while read -r name; do protected[$name]=1; done </usr/share/estoile/protected
+while read -r package old relation new action; do
+    [[ -n $action && -n $package ]] || exit 1
+    if [[ -n ${protected[${package%%:*}]:-} && $action != '**CONFIGURE**' ]]; then
+        echo "Protected desktop package: $package ($old $relation $new)" >&2
+        exit 1
+    fi
+done

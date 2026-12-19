@@ -16,11 +16,14 @@ class PlasmaTest : Instrumentation() {
     private var graphics: String? = null
     private var painting = false
     private var candidate: String? = null
+    private var apt: String? = null
     private var scaleTest = false
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         candidate = arguments?.getString("candidate")
+        apt = arguments?.getString("apt")
+        if (apt != null) require(candidate != null && apt in listOf("install", "restart", "remove"))
         graphics = arguments?.getString("graphics")
         penTest = arguments?.getString("pen") == "yes"
         devices = arguments?.getString("devices")
@@ -92,6 +95,31 @@ class PlasmaTest : Instrumentation() {
                 val names = session.sessionNames()
                 for (service in listOf("org.kde.KWin", "org.kde.plasmashell", "org.kde.ActivityManager", "org.kde.kded6")) {
                     check("\"$service\"" in names) { "Missing $service" }
+                }
+                apt?.let { phase ->
+                    val tmp = File(PlasmaProfile.root(targetContext, candidate), "tmp")
+                    val progress = File(tmp, "apt-progress").apply { writeText("") }
+                    val script = File(tmp, "apt-test.zsh")
+                    context.assets.open(script.name).use { input ->
+                        script.outputStream().use { input.copyTo(it) }
+                    }
+                    val terminal = session.launch("bash", "-c",
+                        "exec /usr/local/bin/ghostty --gtk-single-instance=false -e /usr/bin/zsh -ic " +
+                            "'source /tmp/apt-test.zsh $phase'", report = "apt-terminal")
+                    val deadline = SystemClock.uptimeMillis() + 105000
+                    while ("success $phase" !in progress.readText()) {
+                        pump(250)
+                        if (!terminal.isAlive || SystemClock.uptimeMillis() >= deadline) {
+                            capture("apt-error")
+                            error("Ghostty $phase failed " + progress.readText().takeLast(250))
+                        }
+                    }
+                    pump(3500)
+                    capture("apt-$phase")
+                    // KCalc may display a window without owning a named D-Bus service.
+                    result.putString("apt", progress.readText().trim())
+                    result.putInt("frames", frames)
+                    return@run
                 }
                 if (graphics != null) {
                     fun key(code: Int) {
