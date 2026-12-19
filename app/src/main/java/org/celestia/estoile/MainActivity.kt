@@ -108,6 +108,22 @@ class MainActivity : Activity() {
             text = "文件共享"
             setOnClickListener { Sharing.show(this@MainActivity) }
         })
+        if (daily.getOrNull() != null) panel.addView(Button(this).apply {
+            fun updateLabel() {
+                text = "双向文字剪贴板 · " + if (DesktopClipboard.enabled(context)) "已开启" else "已关闭"
+            }
+            updateLabel()
+            setOnClickListener {
+                val enable = !DesktopClipboard.enabled(context)
+                android.app.AlertDialog.Builder(this@MainActivity)
+                    .setTitle(if (enable) "开启双向文字剪贴板？" else "关闭双向文字剪贴板？")
+                    .setMessage("下次启动日常桌面生效。桌面在前台时，Android 和 Linux 应用可互相读取复制的文字，进入桌面时会导入 Android 当前文字。剪贴板历史可能保留副本，请勿复制密码等敏感信息。关闭不会清除历史。")
+                    .setPositiveButton(if (enable) "开启" else "关闭") { _, _ ->
+                        DesktopClipboard.prefs(context).edit().putBoolean("text", enable).apply()
+                        updateLabel()
+                    }.setNegativeButton("取消", null).show()
+            }
+        })
         val maintenance = Button(this).apply { text = "维护与开发测试" }
         panel.addView(maintenance)
         val first = panel.childCount

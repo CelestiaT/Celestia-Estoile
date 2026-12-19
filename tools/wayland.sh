@@ -36,6 +36,11 @@ guest-gcc "${common[@]}" -O3 -ffreestanding -fPIC -shared -ffixed-x18 -fno-stack
 xml=$1/usr/share/wayland-protocols/stable/tablet/tablet-v2.xml
 wayland-scanner client-header "$xml" "$1/usr/include/tablet-client.h"
 wayland-scanner private-code "$xml" "$1/tablet.c"
+xml=$1/usr/share/wayland-protocols/staging/ext-data-control/ext-data-control-v1.xml
+wayland-scanner client-header "$xml" "$1/control.h"
+wayland-scanner private-code "$xml" "$1/control.c"
+guest-gcc "${common[@]}" -pthread -I"$1" -I"$1/usr/include" compositor/clipboard.c "$1/control.c" \
+    -L"$lib" -Wl,-rpath-link,"$lib" -lwayland-client -o "$assets/estoile-clipboard"
 bash compositor/pen/build.sh "$1" "$assets"
 guest-gcc "${common[@]}" -I"$1/usr/include" compositor/client.c "$1/tablet.c" -L"$lib" -Wl,-rpath-link,"$lib" -lwayland-client -lm -o "$assets/target"
 cp -L "$lib/libwayland-client.so.0" "$lib/libffi.so.8" "$assets/"

@@ -82,6 +82,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
     private var buttons = 0
     private val traceMouse by lazy { File(cacheDir, "trace-mouse").exists() }
     private var captureEnabled = true
+    private var clipboard: DesktopClipboard? = null
     private var resumed = false
     private var captureToggle: Button? = null
     private var relativeX = 0f
@@ -306,6 +307,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
     }
     override fun onDestroy() {
         stopped = true
+        clipboard?.close()
         super.onDestroy()
     }
 
@@ -333,6 +335,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
     override fun onResume() {
         super.onResume()
         resumed = true
+        clipboard?.focus(hasWindowFocus())
         if (plasma) getSystemService(InputManager::class.java).registerInputDeviceListener(mouseListener, null)
         syncCapture()
         if (kwin) getSystemService(InputManager::class.java).registerInputDeviceListener(hardware, null)
@@ -340,6 +343,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        clipboard?.focus(hasFocus && resumed)
         syncCapture()
         if (!hasFocus) {
             hardware.releaseAll()
@@ -349,6 +353,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onPause() {
         resumed = false
+        clipboard?.focus(false)
         if (plasma) getSystemService(InputManager::class.java).unregisterInputDeviceListener(mouseListener)
         syncCapture()
         if (kwin) getSystemService(InputManager::class.java).unregisterInputDeviceListener(hardware)
@@ -513,6 +518,14 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
             .all { "\"$it\"" in services }) { "Sid 桌面服务未就绪" }
         DesktopSlots.confirm(applicationContext, slot)
         pendingSlot = null
+        if (slot == DesktopSlots.daily(applicationContext) && DesktopClipboard.enabled(this)) {
+            val child = runCatching { desktop.clipboard() }.getOrNull()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (child == null) android.widget.Toast.makeText(this, "剪贴板启动失败", android.widget.Toast.LENGTH_SHORT).show()
+                else clipboard = DesktopClipboard(this, child).also { it.focus(resumed && hasWindowFocus()) }
+            }
+        }
         runOnUiThread { status.text = "Plasma 6.8.4 · Sid · $slot · $W × $H" }
     }
 

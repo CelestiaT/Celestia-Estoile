@@ -1,6 +1,6 @@
 # Celestia-Estoile
 
-面向 Snapdragon 888 / Adreno 660 的横屏 Linux 桌面。Android 应用私有目录中运行 Debian Sid ARM64 固定快照、KDE Plasma 6.8.4 和 Wayland，无需 Android root 或 proot。当前调试版 0.19.0-dev。详见 [移植计划](Celestia-Estoile-Plan.md) 和 [M4 迁移与回退](M4-Plan.md#14-m4f-日用桌面)。
+面向 Snapdragon 888 / Adreno 660 的横屏 Linux 桌面。Android 应用私有目录中运行 Debian Sid ARM64 固定快照、KDE Plasma 6.8.4 和 Wayland，无需 Android root 或 proot。当前调试版 0.20.0-dev。详见 [移植计划](Celestia-Estoile-Plan.md) 和 [M4 迁移与回退](M4-Plan.md#14-m4f-日用桌面)。
 
 已迁移设备选择「启动桌面 · Debian Sid · Plasma 6.8.4」。在 Ghostty 中使用 celestia 和 Zsh。APK 不含完整桌面镜像，单独安装 APK 不会自动迁移或部署系统。
 
@@ -26,6 +26,12 @@ sudo apt remove hello
 - **Linux 打开 Android 文件**。为 Estoile 开启「所有文件访问权限」，重新启动 Plasma。在 Dolphin 的位置栏输入 `/sdcard`，或进入侧栏的 Android 书签。Ghostty 中可用 `cd /sdcard/Download`。Android 仍限制其他应用私有目录。开发仓库、可执行文件和依赖 Unix 权限或链接的项目建议放在 HOME。
 - **关闭共享**。在「文件共享」关闭 HOME，或在系统设置撤销所有文件访问权限。先保存并退出桌面。已打开的文件描述符可能仍然有效。切换隐藏文件策略会使旧文档标识失效，需要重新选择。SSH、GPG、常用配置与凭据路径、链接及特殊文件受限。请勿将共享目录当作存放秘密的安全边界。
 - Android 的所有文件权限属于应用 UID，包括共享该身份的 Linux 程序与诊断环境。仅日用桌面配置快捷路径及书签。备份工具只导出 Linux 用户目录与指定系统状态，不备份 Android 公共存储。更多细节见 [M3.5 记录](SHARING.md)。
+
+## 双向文字剪贴板
+
+在启动器点「双向文字剪贴板」确认开启，再进入日用桌面。默认关闭，设置会保留。进入桌面时导入 Android 当前可用文字。桌面失焦或进入后台时暂停同步，回到前台时检查 Android 有没有新文字。Linux 中按常规方式复制、粘贴，Ghostty 使用 Ctrl+Shift+C 和 Ctrl+Shift+V。
+
+仅同步单项普通文字，最多 256 KiB（UTF-8）。图片、文件、鼠标选区、清空动作和已识别的敏感标记不会同步，另一端可能仍有上一次的内容。两端应用和剪贴板历史可能保留文字，敏感内容请先关闭同步并重新进入桌面。详见 [M3.6 验证记录](CLIPBOARD.md)。
 
 ## 独立 Debian 13 终端（开发诊断）
 

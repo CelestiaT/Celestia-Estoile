@@ -162,8 +162,23 @@ internal class KWinSession(
         return true
     }
 
+    internal fun clipboard(): Process {
+        val file = File(run, "estoile-clipboard")
+        val temp = File.createTempFile("clipboard", ".tmp", run)
+        try {
+            context.assets.open("wayland/estoile-clipboard").use { src ->
+                temp.outputStream().use { src.copyTo(it) }
+            }
+            check(temp.setExecutable(true) && temp.renameTo(file))
+        } finally {
+            temp.delete()
+        }
+        return launch(file.name)
+    }
+
     internal fun launch(name: String, vararg args: String, report: String = name): Process {
         val guestPath = when (name) {
+            "estoile-clipboard" -> "/run/estoile/$name"
             "kactivitymanagerd" -> "/usr/lib/aarch64-linux-gnu/libexec/$name"
             "firefox-esr" -> "/usr/lib/firefox-esr/firefox-esr"
             else -> "/usr/bin/$name"
@@ -178,7 +193,9 @@ internal class KWinSession(
             arrayOf("--preload", "$lib/kgsl68.so:$lib/libestoile-pen68.so") else emptyArray()
         val pb = ProcessBuilder(exec.path, ld.path, ld.path, *preload, "--library-path",
             libraries, "--argv0", guestPath, exe.path, *args)
-        pb.directory(File(shell.cwd)).redirectErrorStream(true).redirectOutput(File(logs,"$report.log"))
+        pb.directory(File(shell.cwd))
+        if (name == "estoile-clipboard") pb.redirectError(File("/dev/null"))
+        else pb.redirectErrorStream(true).redirectOutput(File(logs,"$report.log"))
         pb.environment().apply {
             clear()
             for (entry in shell.env) put(entry.substringBefore('='), entry.substringAfter('='))
@@ -254,7 +271,7 @@ internal class KWinSession(
         }
         return pb.start().also {
             children.add(it)
-            if (name == "kwin_wayland") startWriter(it) else it.outputStream.close()
+            if (name == "kwin_wayland") startWriter(it) else if (name != "estoile-clipboard") it.outputStream.close()
         }
     }
 
