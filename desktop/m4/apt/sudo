@@ -20,7 +20,7 @@ while [[ ${1:-} == -* ]]; do
 done
 op=${1:-}
 case $op in
-    update|check|install|remove|purge|reinstall) ;;
+    update|check|install|remove|purge|reinstall|recover) ;;
     upgrade|dist-upgrade|full-upgrade|autoremove|autopurge)
         echo "System changes are preview-only." >&2
         simulate=1 ;;
@@ -44,6 +44,7 @@ flock -n 9 || { echo "Another APT operation is active" >&2; exit 75; }
     export HOME=/root LOGNAME=root USER=root SHELL=/bin/bash LC_ALL=C.UTF-8 DDNATV_BECOME=root
     exec /bin/bash /usr/lib/estoile/transaction "$tool" "$op" "${args[@]}" "$@"
 )
+if [[ $op == recover && ${1:-} != apply ]]; then exit 0; fi
 if [[ $op != update && $op != check && -n ${DBUS_SESSION_BUS_ADDRESS:-} ]]; then
     kbuildsycoca6 --noincremental || { echo "Packages changed. KDE menu refresh failed." >&2; exit 1; }
 fi

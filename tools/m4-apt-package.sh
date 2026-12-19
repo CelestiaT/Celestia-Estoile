@@ -13,7 +13,7 @@ pkg=$root/estoile-apt
 mkdir -p "$pkg"/{DEBIAN,usr/share/estoile,usr/lib/estoile}
 cat >"$pkg/DEBIAN/control" <<'CONTROL'
 Package: estoile-apt
-Version: 0.17.0+m4.2
+Version: 0.17.0+m4.4
 Architecture: arm64
 Protected: yes
 Depends: estoile-plasma (= 0.17.0+m4.1), util-linux, shared-mime-info
@@ -21,6 +21,7 @@ Maintainer: Celestia-Estoile <estoile@localhost>
 Description: Desktop APT transaction checks and KDE refresh
 CONTROL
 install -Dm755 desktop/m4/apt/sudo "$pkg/usr/local/bin/sudo"
+install -m755 desktop/m4/apt/estoile-replay "$pkg/usr/local/bin/"
 install -m755 desktop/m4/apt/{guard,transaction} "$pkg/usr/lib/estoile"
 ln -s ../../bin/update-mime-database "$pkg/usr/lib/estoile/refresh-mime"
 install -Dm644 desktop/m4/apt/95estoile "$pkg/etc/apt/apt.conf.d/95estoile"

@@ -334,3 +334,44 @@ python3 tests/m4-snapshot.py
 - DBY2-W00 在候选桌面关闭时没有 Android DNS 代理。启动会话后，Ghostty 中通过 HTTPS 刷新索引并安装 hello 和 KCalc，实际打开了计算器。首次运行的 apt show 在分页器等待，结束该测试分页器后继续。改为仅在脚本内管道输出，第二轮自动更新、安装和卸载通过。两轮均使用真实 PTY，UID 为 10312。
 - 真实 WaylandActivity 测试中，Ghostty 运行 sudo apt-get remove hello kcalc，在确认提示处触发返回按钮与 Android 返回回调，Activity 保持运行。通过 Wayland 发送确认键后，APT 清理及 KService 刷新成功，再按返回关闭，Wayland 套接字消失。退出测试结果为 exit=blocked、after=closed。最后两个测试包均已移除。
 - 首次部署分步完成，后续封装为 m4-snapshot-stage.sh。脚本已做源文件匹配和语法检查，尚未从新设备一键串跑。未切换日用系统或迁移用户数据。
+
+## 13. M4e 中断恢复与双副本回退
+
+### 方案与对照
+
+DroidDeck effe93d04 的 LinuxRuntimeInstaller 通过 JOB_LOCK 协调安装与维护。SessionService 检查维护状态，安装器在替换前创建 .new、保留 .old、记录移动资料的路径，recoverInterruptedSwap 恢复中断的目录操作。对照了 RuntimeInstallRollbackTest、RuntimeUserDataCarryTest、RuntimeRemovalTest 和 tools/ubuntu 下的 remember、restore、autostart 配置。DroidDeck 在登录后按手动包清单重装并尝试恢复源。本项目固定 Debian 索引，保留签名源白名单，不自动导入密钥或第三方源。
+
+Sid 调试入口与日用入口独立。新系统在独立目录离线展开，--new-slot 生成新目录名，按普通文件和链接估算空间并额外预留 2 GiB。各副本保留自己的 HOME，切换只更新 Android 私有区的 sid-selection，不搬移用户目录。M4f 前不让两个版本共用 Firefox、KDE 或 Krita 的配置库。回退后新文档保留在创建它的副本，重新进入该副本可以访问。
+
+选择「Sid 桌面 · 试启动与回退」后，Wayland 工作线程在独占会话内用 AtomicFile 记录试启动意图。检查目录名、规范路径、就绪标志、运行时包和调试 APK 内锁定的 11 个关键文件摘要。确认首帧已呈现、Plasma Shell 存活至少 2.5 秒并检查 KWin、Plasma Shell、KDED 和活动管理器的 D-Bus 服务后再记录为活动副本。上次未确认的副本不会自动重试。启动记录格式损坏时仍可手选。出现中断记录时，选择界面显示检查提示。切换不会删除原系统。更换基线或启动组件时须在审计后同步更新 app/src/debug/assets/sid-boot.sha256。
+
+### APT 维护
+
+以下命令需要新版 estoile-apt 0.17.0+m4.4。普通桌面与旧的测试副本未自动升级。涉及未知维护脚本、损坏的核心文件或需要补装依赖时优先保留现场并选择另一副本。
+
+- 通过 sudo apt 或 sudo apt-get 安装前检查至少 256 MiB 空闲空间，保留 APT 自身空间检查。这是最低余量，不能保证所有大包都能成功展开。
+- 在 APT 将变更交给 dpkg 前检查完整操作并持久化 /var/lib/estoile/pending。保留原有维护锁、原生包管理锁和 dpkg 更新日志。遇到中断，拒绝继续写入。正常完成审计和系统缓存刷新后，将记录移到 last-plan。手动包差异保存在 added 和 removed。
+- 先在 Ghostty 执行 `sudo apt recover` 检查状态及模拟修复。仅当用户已检查待运行脚本，且计划只需继续配置时，执行 `sudo apt recover apply`。拒绝安装、替换、移除、保护集变更和清单外的未完成配置。失败时保留记录，不删除锁、不回写旧数据库。该命令无法保证修复任何中断。
+- `estoile-replay MANIFEST` 预演手动新增包清单，`estoile-replay MANIFEST apply` 用当前源重新安装。只接受逐行包名，拒绝受保护包与既有包替换，保留 APT 确认提示。需事先将审核过的清单放入目标系统。不会自动迁移主动删除项、外部归档或应用数据库。
+
+### 复现
+
+按第 10、12 节构建与部署。第二次运行 m4-deploy.py 加 --new-slot 和 --reuse，取输出中的 Ready 名称作为 B。仅在调试用新副本运行这些命令。A 为已验证副本，B 与 A 必须不同。用在线包部署 B，用离线包运行主机测试。HOST 为 m4-apt-host.sh 的第一行输出。
+
+```sh
+tests/m4-apt-host.sh "$DESKTOP" "$OFFLINE_DEB"
+tests/m4-replay.sh "$HOST"
+tests/m4-recovery.sh "$HOST"
+tests/m4-conffile.sh "$HOST"
+tools/m4-snapshot-stage.sh "$SERIAL" "$B" "$ONLINE_DEB"
+adb -s "$SERIAL" shell am instrument -w -e a "$A" -e b "$B" org.celestia.estoile/.SlotTest
+tests/m4-apt.sh "$SERIAL" "$B" install remove
+```
+
+tests/m4-interrupt.sh 只用于空闲设备、已获取签名索引且非活动的可丢弃 B。脚本会在专用 postinst 写入标记后强制停止调试应用，故意留下待恢复状态。参数依次为 SERIAL、B、CORE。随后进入 B 执行上述预演和确认，核对只有 estoile-interrupt-test 需要配置，恢复后用 `sudo apt-get purge estoile-interrupt-test` 清除测试包。每次使用全新的副本。
+
+### 实测与限制
+
+- 主机 ARM64 副本完成真实安装、重装、卸载、错误签名及保护拦截，预演清单后重装 hello 和 KCalc 并核对 added。故障脚本返回 42，重复失败时记录保留，恢复后清空。配置冲突选择 N 保留用户文件，新版本保留为 .dpkg-dist。低空间使用模拟 stat，未填满真机。
+- DBY2-W00 独立副本 A 为原 Sid 试验版，B 为同基线新部署的恢复版。B 的普通文件校验通过。运行真实 Ghostty 在线安装，预演重放并清理测试应用。在 B 分别复现配置失败和 Android 强停，后者保留 dpkg 的编号更新文件和 half-configured 状态。通过独立诊断 shell 以 celestia 执行相同的 sudo apt recover 及 apply，核对 installed、审计和清单，移除测试包。首轮配置失败及 Ghostty 安装使用 m4.3，正式强停恢复使用 m4.4。
+- 强停前后两轮 A → B → A 均通过真实 WaylandActivity，B 新建的临时文档在回退后内容一致，A 无同名文件。测试通过后仅清除该临时文档。尚未人工验收启动器对话框。此轮更新验证同一 Sid 基线下的维护包升级和副本回退，不代表已验证跨日期的发行版升级、真实断电或完整用户资料迁移。未搭建长期签名发布服务，快照期限见第 12 节。

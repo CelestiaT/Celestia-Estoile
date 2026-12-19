@@ -4,6 +4,7 @@ import hashlib
 import os
 from pathlib import Path
 import re
+import secrets
 import shlex
 import stat
 import subprocess
@@ -52,6 +53,7 @@ def pack(work, seed):
     checks = []
     links = []
     savings = 0
+    required = 0
     with tarfile.open(work / "delta.tar.gz", "w:gz", format=tarfile.GNU_FORMAT,
                       compresslevel=1, dereference=True) as archive:
         for directory, dirs, files in os.walk(root):
@@ -79,6 +81,7 @@ def pack(work, seed):
                     info.linkname = link_target(root, rel, os.readlink(path))
                     links.append(info)
                 elif stat.S_ISREG(meta.st_mode):
+                    required += (meta.st_size + 4095) // 4096 * 4096
                     with path.open("rb") as src:
                         digest = hashlib.file_digest(src, "sha256").hexdigest()
                         checks.append(f"{digest}  {key}\n")
@@ -95,6 +98,7 @@ def pack(work, seed):
             archive.addfile(info)
     (work / "files.sha256").write_text("".join(checks))
     (work / "reuse").write_text("".join(matches))
+    (work / "required-bytes").write_text(str(required + 4096 * len(links)))
     print(f"{len(checks)} regular files, {len(links)} links, {len(matches)} reused "
           f"({savings / 2**20:.1f} MiB), delta {(work / 'delta.tar.gz').stat().st_size / 2**20:.1f} MiB", flush=True)
 
@@ -105,6 +109,7 @@ def main():
     parser.add_argument("build", type=Path)
     parser.add_argument("--reuse", type=Path, help="sha256sum inventory of the old guest's usr tree")
     parser.add_argument("--pack-only", action="store_true")
+    parser.add_argument("--new-slot", action="store_true", help="stage another independent copy")
     args = parser.parse_args()
     work = args.build.resolve(strict=True)
     if work.parent != Path("build/m4c").resolve() or not re.fullmatch(r"desktop[.][a-zA-Z0-9]{8}", work.name):
@@ -121,7 +126,13 @@ def main():
     pack(work, args.reuse)
     if args.pack_only:
         return
-    dest = "files/m4/" + work.name
+    slot = "desktop." + secrets.token_hex(4) if args.new_slot else work.name
+    dest = "files/m4/" + slot
+    output = subprocess.check_output(["adb", "-s", args.serial, "shell", "df", "-k", "/data"])
+    free = int(output.splitlines()[-1].split()[3]) * 1024
+    if free < int((work / "required-bytes").read_text()) + 2 * 1024**3:
+        raise OSError("Insufficient space for the desktop and 2 GiB working reserve")
+    print("Staging:", slot, flush=True)
     adb(f"mkdir -p files/m4 && mkdir {dest}")
     if (work / "reuse").stat().st_size:
         with (work / "reuse").open("rb") as src:
@@ -134,7 +145,7 @@ def main():
     adb(f"cd {dest} && test -x usr/bin/kwin_wayland && test -x usr/bin/plasmashell && "
         "test -x usr/local/bin/ghostty && test -x usr/bin/estoile-target && "
         "test -e usr/bin/btop.distrib && mkdir -p dev/shm run/estoile && touch .ready")
-    print("Ready:", work.name)
+    print("Ready:", slot)
 
 
 if __name__ == "__main__":

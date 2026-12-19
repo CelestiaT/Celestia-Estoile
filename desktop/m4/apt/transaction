@@ -1,5 +1,5 @@
 #!/bin/bash
-set -eu
+set -euo pipefail
 [[ $(id -u) == 0 ]]
 tool=$1 op=$2
 shift 2
@@ -15,15 +15,64 @@ audit() {
     if [[ -s $state/audit ]]; then cat "$state/audit" >&2; return 1; fi
     apt-get check
 }
-audit
-"/usr/bin/$tool" "$op" "$@"
+if [[ $op == recover ]]; then
+    [[ $# == 0 || ( $# == 1 && $1 == apply ) ]] || { echo 'Usage: sudo apt recover [apply]' >&2; exit 2; }
+    if [[ ! -s $state/pending ]]; then audit; exit 0; fi
+    echo "Interrupted package plan:"
+    cat "$state/pending"
+    dpkg --audit
+    # Never repair missing dependencies or removals automatically.
+    apt-get -s -f install | tee "$state/preview"
+    if [[ $# == 0 ]]; then
+        echo "Review the plan before running sudo apt recover apply"
+        exit 0
+    fi
+    if grep -Eq '^(Inst|Remv|Purg) ' "$state/preview"; then
+        echo "Recovery would change packages. Use a clean candidate." >&2
+        exit 1
+    fi
+    dpkg-query -W -f='${Package} ${db:Status-Status}\n' >"$state/status"
+    configure=()
+    while read -r name status; do
+        case $status in
+            installed|not-installed|config-files) continue ;;
+            unpacked|half-configured|triggers-awaited|triggers-pending) ;;
+            *) echo "Unsafe package state: $name $status" >&2; exit 1 ;;
+        esac
+        if grep -Fxq "$name" /usr/share/estoile/protected ||
+           ! cut -d' ' -f1 "$state/pending" | grep -Fx "$name" >/dev/null; then
+            echo "Outside recovery plan: $name" >&2
+            exit 1
+        fi
+        configure+=("$name")
+    done <"$state/status"
+    if (( ${#configure[@]} )); then dpkg --configure --pending; fi
+else
+    if [[ -e $state/pending ]]; then
+        echo "Interrupted maintenance. Run sudo apt recover first." >&2
+        exit 75
+    fi
+    audit
+    if [[ $op == install || $op == reinstall ]]; then
+        free=$(stat -f -c '%a %S' "$state")
+        read -r blocks size <<<"$free"
+        (( blocks * size >= 256 * 1024 * 1024 )) || { echo "Less than 256 MiB free" >&2; exit 1; }
+    fi
+    ESTOILE_APT_JOURNAL=1 "/usr/bin/$tool" "$op" "$@"
+fi
 audit
 apt-mark showmanual >"$state/manual.new"
 LC_ALL=C sort -o "$state/manual.new" "$state/manual.new"
 LC_ALL=C comm -13 /usr/share/estoile/base-manual "$state/manual.new" >"$state/added.new"
+LC_ALL=C comm -23 /usr/share/estoile/base-manual "$state/manual.new" >"$state/removed.new"
+mv "$state/removed.new" "$state/removed"
 mv "$state/manual.new" "$state/manual"
 mv "$state/added.new" "$state/added"
 # Invoke through the packaged alias. NativeGuest stubs the usual trigger name.
 if [[ ! -s /usr/share/mime/mime.cache || /usr/share/mime/packages -nt /usr/share/mime/mime.cache ]]; then
     /usr/lib/estoile/refresh-mime /usr/share/mime
+fi
+if [[ -f $state/pending ]]; then
+    mv "$state/pending" "$state/last-plan"
+    sync -f "$state"
 fi

@@ -500,11 +500,29 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         return true
     }
 
+    private var pendingSlot: String? = null
+    private var firstDesktopFrame = 0L
+    private fun confirmDesktop(desktop: KWinSession) {
+        val slot = pendingSlot ?: return
+        if (!desktop.shellRunning()) return
+        val now = SystemClock.uptimeMillis()
+        if (firstDesktopFrame == 0L) firstDesktopFrame = now
+        if (now - firstDesktopFrame < 2500) return
+        val services = desktop.sessionNames()
+        check(listOf("org.kde.KWin", "org.kde.plasmashell", "org.kde.kded6", "org.kde.ActivityManager")
+            .all { "\"$it\"" in services }) { "Sid 桌面服务未就绪" }
+        DesktopSlots.confirm(applicationContext, slot)
+        pendingSlot = null
+        runOnUiThread { status.text = "Plasma 6.8.4 · Sid · $slot · $W × $H" }
+    }
+
     private fun session() {
         if (kwin) {
             runOnUiThread { status.text = if (plasma) "正在准备 Plasma 6.8.4 会话…" else "正在准备独立的 Debian 13 / KWin 6 会话…" }
-            val candidate = if (plasma && applicationInfo.flags and
-                android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) intent.getStringExtra("candidate") else null
+            val debug = plasma && DesktopSlots.enabled(this)
+            pendingSlot = if (debug) intent.getStringExtra(DesktopSlots.EXTRA) else null
+            pendingSlot?.let { DesktopSlots.begin(applicationContext, it) }
+            val candidate = pendingSlot ?: if (debug) intent.getStringExtra("candidate") else null
             KWinSession(applicationContext, quick, plasma, W, candidate = candidate).use { desktop ->
                 penSession = desktop
                 desktop.run { process, log ->
@@ -663,6 +681,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                         reportFrame(start)
                     }
                 }
+                if (bound >= 0 && ready) confirmDesktop(desktop)
             }
         } finally {
             runCatching { android.os.Process.setThreadPriority(priority) }
@@ -743,6 +762,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                         holder.unlockCanvasAndPost(canvas)
                     }
                     reportFrame(drawStart)
+                    if (desktop != null) confirmDesktop(desktop)
                     canvasNs += System.nanoTime() - drawStart
                     if (++frames == 100) {
                         Log.i(TAG, "100 frames: dispatch+copy ${dispatchNs/100000} us, canvas ${canvasNs/100000} us avg")

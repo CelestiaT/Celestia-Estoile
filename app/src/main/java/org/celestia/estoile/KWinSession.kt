@@ -308,6 +308,8 @@ internal class KWinSession(
             "--dest=org.kde.KWin", "/KWin", "org.kde.KWin.supportInformation", report = "support")
     }
 
+    internal fun shellRunning() = inner?.isAlive == true
+
     internal fun sessionNames(): String {
         val probe = launch("dbus-send", "--session", "--print-reply", "--dest=org.freedesktop.DBus",
             "/org/freedesktop/DBus", "org.freedesktop.DBus.ListNames", report = "names")

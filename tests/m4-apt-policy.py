@@ -35,6 +35,28 @@ class Policy(unittest.TestCase):
             self.assertEqual(subprocess.run(["bash", "-c", script, "sudo", *args.split()],
                                             capture_output=True).returncode, 2)
 
+    def test_low_space_and_pending(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            transaction = (apt / "transaction").read_text()
+            transaction = transaction.replace("/var/lib/estoile", tmp).replace(
+                "/etc/apt/apt.conf.d/96estoile-snapshot", tmp + "/absent")
+            transaction = transaction.replace('"/usr/bin/$tool"', "unexpected")
+            script = """
+id() { echo 0; }
+dpkg() { return 0; }
+apt-get() { [[ $1 == check ]]; }
+stat() { echo '32768 4096'; }
+unexpected() { exit 99; }
+""" + transaction
+            def invoke():
+                return subprocess.run(["bash", "-c", script, "test", "apt-get", "install", "hello"],
+                                      capture_output=True, text=True)
+            result = invoke()
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("256 MiB", result.stderr)
+            (Path(tmp) / "pending").write_text("hello - < 1\n")
+            self.assertEqual(invoke().returncode, 75)
+
 
 if __name__ == "__main__":
     unittest.main()

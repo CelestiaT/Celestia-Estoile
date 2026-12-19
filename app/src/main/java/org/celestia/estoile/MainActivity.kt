@@ -99,6 +99,32 @@ class MainActivity : Activity() {
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
             }
         })
+        if (DesktopSlots.enabled(this) && File(filesDir, "m4").isDirectory) {
+            panel.addView(Button(this).apply {
+                text = "Sid 桌面 · 试启动与回退"
+                setOnClickListener {
+                    val choices = runCatching { DesktopSlots.choices(context) }.getOrElse {
+                        Toast.makeText(context, it.message, Toast.LENGTH_LONG).show()
+                        return@setOnClickListener
+                    }
+                    android.app.AlertDialog.Builder(context)
+                        .setTitle("Sid 独立目录 · 各自保留文件和设置")
+                        .setItems(choices.map { it.first }.toTypedArray()) { _, index ->
+                            val slot = choices[index].second
+                            val launch = android.content.Intent(context, WaylandActivity::class.java)
+                                .putExtra("kwin", true).putExtra("plasma", true)
+                                .putExtra(DesktopSlots.EXTRA, slot)
+                            if (DesktopSlots.interrupted(context, slot)) {
+                                android.app.AlertDialog.Builder(context)
+                                    .setTitle("上次软件维护未完成")
+                                    .setMessage("可先返回并选择另一份 Sid 桌面。要恢复此副本，请在 Ghostty 中运行 sudo apt recover 查看计划。确认只需继续配置后，再运行 sudo apt recover apply。")
+                                    .setPositiveButton("启动并检查") { _, _ -> startActivity(launch) }
+                                    .setNegativeButton("返回", null).show()
+                            } else startActivity(launch)
+                        }.setNegativeButton("取消", null).show()
+                }
+            })
+        }
         fun desktopButton() = Button(this).apply {
             text = "Plasma 6.8.4 · 桌面"
             setOnClickListener {

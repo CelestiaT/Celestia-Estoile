@@ -1,0 +1,24 @@
+#!/bin/bash
+# Use only a previously reviewed manual-package list. No repository or key import.
+set -euo pipefail
+export PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
+[[ $# == 1 || ( $# == 2 && $2 == apply ) ]] || { echo "Usage: estoile-replay MANIFEST [apply]" >&2; exit 2; }
+[[ -f $1 && ! -L $1 ]] || exit 2
+mapfile -t requested <"$1"
+(( ${#requested[@]} )) || exit 0
+for name in "${requested[@]}"; do
+    [[ $name =~ ^[a-z0-9][a-z0-9+.-]+$ && $name != *- ]] || { echo "Invalid package: $name" >&2; exit 2; }
+    if grep -Fxq "$name" /usr/share/estoile/protected; then
+        echo "Protected package: $name" >&2
+        exit 2
+    fi
+done
+plan=$(apt-get -s --no-remove install "${requested[@]}")
+printf '%s\n' "$plan"
+if grep -Eq '^(Remv|Purg) |^Inst [^ ]+ \[' <<<"$plan"; then
+    echo "Replay would replace existing packages" >&2
+    exit 1
+fi
+if [[ ${2:-} == apply ]]; then
+    exec sudo apt-get --no-remove install "${requested[@]}"
+fi
