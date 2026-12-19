@@ -41,6 +41,7 @@ internal class KWinSession(
         else -> "kwin"
     }).apply { mkdirs() }
     private val run = File(root, "run/estoile")
+    private val dolphinOverlay by lazy { if (plasma) PlasmaProfile.dolphinOverlay(root) else null }
     private val lib = File(root, "usr/lib/aarch64-linux-gnu")
     private val graphics by lazy { ZinkProbe.libraries(context) }
     private val shell by lazy { DebianRuntime.prepare(context, false, desktopRoot = root) }
@@ -188,7 +189,9 @@ internal class KWinSession(
         val exe = File(root, guestPath.removePrefix("/"))
         val ld = File(lib,"ld-linux-aarch64.so.1")
         val exec = File(context.applicationInfo.nativeLibraryDir, "libddexec.so")
-        val libraries = if (plasma) "$lib:$lib/libproxy:$lib/pulseaudio:$root/usr/lib" else "$graphics:$lib:$lib/libproxy:$root/usr/lib"
+        val overlay = dolphinOverlay
+        val libraries = (overlay?.let { "$root$it:" } ?: "") +
+            if (plasma) "$lib:$lib/libproxy:$lib/pulseaudio:$root/usr/lib" else "$graphics:$lib:$lib/libproxy:$root/usr/lib"
         // glibc --preload is local to this exec. Plasma Keyboard and other
         // children must never inherit KWin's private ABI or udev overrides.
         val preload = if (plasma && name == "kwin_wayland")
@@ -251,7 +254,8 @@ internal class KWinSession(
             if (plasma) {
                 put("KDE_DEBUG", "1")
                 put("MOZ_ENABLE_WAYLAND", "1")
-                put("LD_LIBRARY_PATH", "/usr/lib/aarch64-linux-gnu/libproxy:/usr/lib/aarch64-linux-gnu/pulseaudio")
+                put("LD_LIBRARY_PATH", (overlay?.let { "$it:" } ?: "") +
+                    "/usr/lib/aarch64-linux-gnu/libproxy:/usr/lib/aarch64-linux-gnu/pulseaudio")
                 put("XDG_DATA_DIRS", "/usr/local/share:/usr/share")
                 put("XDG_MENU_PREFIX", "plasma-")
                 put("XDG_CONFIG_DIRS", "/etc/xdg")

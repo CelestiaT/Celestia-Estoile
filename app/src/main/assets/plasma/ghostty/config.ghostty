@@ -1,0 +1,60 @@
+# ===== Ghostty 主题和颜色配置 =====
+#指定Arcoiris主题
+theme = Arcoiris-pp
+#光标颜色
+cursor-color = FFFFFF
+#光标的粗细
+adjust-cursor-thickness = 2
+#光标不透明度
+cursor-opacity = 0.7
+#选中文本的前景色
+selection-foreground = 000000
+#选中文本的背景色
+selection-background = FFFFFF
+
+# ===== Ghostty 鼠标和剪贴板配置 =====
+#右键直接粘贴,当然,鼠标中键还是可以正常粘贴的
+right-click-action = paste
+#输入时隐藏鼠标
+mouse-hide-while-typing = true
+clipboard-read = ask
+clipboard-write = allow
+#粘贴时自动修剪末尾空格
+clipboard-trim-trailing-spaces = true
+
+# ===== Ghostty 窗口和界面配置 =====
+#初始窗口width
+window-width = 128
+#初始窗口height
+window-height = 32
+#未聚焦分割窗格的不透明度(0.7)
+unfocused-split-opacity = 0.7
+#未聚焦分割窗格的颜色(FFFFFF)
+unfocused-split-fill = 000000
+
+# ===== Ghostty 终端行为配置 =====
+#启用 URL 匹配
+link-url = true
+
+# ===== Ghostty 快捷键配置 =====
+#有选区时复制，无选区时透传终止信号给 shell (保留ctrl+shift+c)
+keybind = performable:ctrl+c=copy_to_clipboard
+#Ctrl+V从剪切板粘贴 (保留ctrl+shift+v)
+keybind = ctrl+v=paste_from_clipboard
+
+# ===== Ghostty 其他设置 =====
+#输入时自动清除选区（避免误操作）
+selection-clear-on-typing = true
+#复制后自动清除选区
+selection-clear-on-copy = true
+
+# --- Quick Terminal ---
+quick-terminal-position = top
+quick-terminal-screen = mouse
+quick-terminal-autohide = true
+quick-terminal-animation-duration = 0.15
+
+keybind = global:alt+backquote=toggle_quick_terminal
+
+# === ssh 优化 ===
+shell-integration-features = ssh-env,ssh-terminfo

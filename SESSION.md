@@ -29,3 +29,11 @@ DBY2-W00 默认输出改为 2100 × 1380，保持屏幕比例。升级保留显�
 设备同时运行多个 Android 用户时，恢复脚本按当前用户过滤 PID 和任务记录。真机 ResumeTest 在窗口重建后保留同一 KWin 会话和 Konsole 进程，Zsh 执行 fastfetch 并检出字符画与 Kernel 字段。FullscreenTest 通过启动器验证了 2800 × 1840 全屏窗口、工具条、备用键盘与托盘配置。
 
 2100 × 1380 真机回归中，kscreen-doctor 与 fastfetch 均报告 WL-0 为 60 Hz。tests/resume.sh 连续三次从 Home 恢复后，Android 应用、KWin、plasmashell、Dolphin 的 PID 均未变，任务中只有一组启动器与桌面窗口。此检查未模拟厂商长期休眠回收。
+
+### 0.23.3 Ghostty 与 Dolphin
+
+DroidDeck effe93d04 从 desktop-kde/seeds.txt 安装 Dolphin，由 droiddeck-desktop 和 KDE 默认布局固定启动项。GPU 路径切换位于会话环境，没有单独的文件名颜色补丁或 Ghostty 配置。这里保持 Qt 与 KWin 的渲染设置。底栏、应用菜单与 D-Bus 继续使用适配 Linux 5.4 的 /usr/local/bin/ghostty。仅在配置缺失或仍为已知的 1.4.0 注释模板时写入 config.ghostty，主题 Arcoiris-pp 缺失时单独补齐。剪贴板程序读取设为 ask。全局快捷键的注册取决于桌面支持，未实测外接键盘。
+
+Dolphin 4:26.08.3-1 的 src/kitemviews/kstandarditemlistwidget.cpp 在 isPressed 时使用 HighlightedText，而 kitemlistwidget.cpp 在未选中、非当前行且无悬停时不画相应背景。kitemlistcontroller.cpp 释放时仅清理可见行。对锁定版本的 arm64 libdolphinprivate.so.6 验证完整 SHA256 后在 run/estoile/dolphin 原子生成会话副本。等价源码变更为在 KItemListWidget::setPressed(bool enabled) 入口设置 enabled = false。代价是取消短暂的按压变色。保留正常选中、悬停和激活。启动时校验失败或版本不符就不添加该搜索路径。原包未被修改。
+
+在 DBY2-W00 的 2100 × 1380、100% Breeze 浅色双栏详情视图中，右侧进入 ~/.config/qtvirtualkeyboard，点击面包屑 .config 返回，再进入 ghostty 并返回。检查 qtvirtualkeyboard 行。用 adb exec-out screencap -p 保存截图，运行 `python3 tests/dolphin-label.py screenshot.png --box 1552 1238 1752 1270`，根据窗口位置调整文件名矩形。原始报告与旧版复现均为 0 个深色像素。新版从底栏启动并确认进程加载会话副本，两轮均显示正常。此检查只衡量文字对比度。
