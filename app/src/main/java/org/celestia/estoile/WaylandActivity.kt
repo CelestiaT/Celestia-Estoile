@@ -11,8 +11,6 @@ import android.util.Log
 import android.view.*
 import android.widget.*
 import java.io.File
-import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.Executors
 import kotlin.math.min
 
 internal object WaylandBridge {
@@ -52,7 +50,6 @@ internal object WaylandBridge {
 class WaylandActivity : Activity(), SurfaceHolder.Callback {
     companion object {
         private const val TAG = "EstoileWayland"
-        private val worker = Executors.newSingleThreadExecutor()
     }
     private val plasma by lazy { intent.getBooleanExtra("plasma", false) }
     private val quick by lazy { intent.getBooleanExtra("quick", false) }
@@ -60,8 +57,14 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
     private val zink by lazy { intent.getBooleanExtra("zink", false) }
     private val pool by lazy { intent.getBooleanExtra("pool", false) }
     private val dma by lazy { zink || pool || intent.getBooleanExtra("dma", false) }
-    private val W by lazy { if (plasma) PlasmaProfile.width(this) else if (dma || kwin) 1280 else 1200 }
-    private val H by lazy { if (plasma) PlasmaProfile.height(this, W) else W * 5 / 8 }
+    private lateinit var engine: SessionEngine
+    private val W get() = engine.W
+    private val H get() = engine.H
+    private val area get() = engine.area
+    internal var onFrame: ((Long, Long, Long, Int) -> Unit)?
+        get() = engine.onFrame
+        set(value) { engine.onFrame = value }
+
     private lateinit var controls: LinearLayout
     private var loading: View? = null
 
@@ -71,34 +74,20 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         desktopView.requestFocus()
     }
 
-    private fun revealDesktop() {
+    internal fun revealDesktop() {
         val cover = loading ?: return
         loading = null
         cover.animate().alpha(0f).setDuration(320).withEndAction { cover.visibility = View.GONE }.start()
     }
-    @Volatile internal var onFrame: ((Long, Long, Long, Int) -> Unit)? = null
-    private val stream by lazy { plasma && !intent.getBooleanExtra("bitmapTest", false) }
-    private val wakeLock = Any()
-    private var wakeWriter: ParcelFileDescriptor? = null
-    private val pulse = byteArrayOf(1)
-    private var generation = 0
-    private val queue = ConcurrentLinkedQueue<() -> Unit>()
-    @Volatile private var penSession: KWinSession? = null
     internal fun onDesktop(action: (KWinSession) -> Unit) {
-        enqueue { penSession?.let(action) }
+        engine.enqueue { engine.penSession?.let(action) }
     }
-    private val pen = PenInput { bytes -> enqueue { penSession?.writePen(bytes) } }
-    private val lock = Any()
-    private var output: SurfaceHolder? = null
-    private var area = Rect()
-    private var refresh = false
+    private val pen = PenInput { bytes -> engine.enqueue { engine.penSession?.writePen(bytes) } }
     private var finger = -1
     private var buttons = 0
     private val traceMouse by lazy { File(cacheDir, "trace-mouse").exists() }
-    private var captureEnabled = true
-    private var clipboard: DesktopClipboard? = null
+    internal val focused get() = resumed && hasWindowFocus()
     private var resumed = false
-    private var captureToggle: Button? = null
     private var relativeX = 0f
     private var relativeY = 0f
     private val mouseListener = object : InputManager.InputDeviceListener {
@@ -118,8 +107,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
             d != null && d.isExternal && !d.isVirtual && (d.supportsSource(InputDevice.SOURCE_MOUSE) ||
                 d.supportsSource(InputDevice.SOURCE_MOUSE_RELATIVE))
         }
-        captureToggle?.visibility = if (mouse) View.VISIBLE else View.GONE
-        val want = mouse && captureEnabled && controls.visibility != View.VISIBLE && resumed && hasWindowFocus() && !isInMultiWindowMode
+        val want = mouse && controls.visibility != View.VISIBLE && resumed && hasWindowFocus() && !isInMultiWindowMode
         val decor = window.decorView
         if (want != decor.hasPointerCapture()) {
             if (want) decor.requestPointerCapture() else decor.releasePointerCapture()
@@ -128,7 +116,6 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onPointerCaptureChanged(hasCapture: Boolean) {
         super.onPointerCaptureChanged(hasCapture)
-        captureToggle?.text = if (captureEnabled) "释放鼠标" else "捕获鼠标"
         relativeX = 0f
         relativeY = 0f
         updateButtons(0)
@@ -136,8 +123,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
 
     private var lastX = 0
     private var lastY = 0
-    @Volatile private var stopped = false
-    private lateinit var status: TextView
+    internal lateinit var status: TextView
     private var keyboard: DesktopKeyboard? = null
     private val hardware = HardwareKeyboard { code, down -> send(if (down) 7 else 8, 0, 0, code) }
 
@@ -146,6 +132,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        engine = if (plasma) DesktopSessionService.acquire(this) else SessionEngine(applicationContext, intent)
         if (plasma) immersive()
         // Intercept before ViewGroup forwards captured events to a focused child.
         val column = object : LinearLayout(this) {
@@ -165,7 +152,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                 val keys = keyboard ?: return@setOnClickListener
                 keys.reset()
                 keys.visibility = if (keys.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-                synchronized(lock) {
+                synchronized(engine.lock) {
                     updateArea(view.width, view.height)
                 }
                 text = if (keys.visibility == View.VISIBLE) "收起键盘" else "键盘"
@@ -174,7 +161,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         controls = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(Button(context).apply { text = "返回"; setOnClickListener { finish() } })
-            addView(status, LinearLayout.LayoutParams(0, -2, 1f))
+            if (!plasma) addView(status, LinearLayout.LayoutParams(0, -2, 1f))
             if (plasma) addView(Button(context).apply {
                 text = "试笔"
                 setOnClickListener {
@@ -185,16 +172,6 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                 }
             })
             if (plasma) addView(Button(context).apply {
-                text = "捕获鼠标"
-                captureToggle = this
-                text = if (captureEnabled) "释放鼠标" else "捕获鼠标"
-                setOnClickListener {
-                    captureEnabled = !captureEnabled
-                    text = if (captureEnabled) "释放鼠标" else "捕获鼠标"
-                    syncCapture()
-                }
-            })
-            if (plasma) addView(Button(context).apply {
                 text = "输入设备"
                 setOnClickListener {
                     onDesktop { desktop ->
@@ -202,7 +179,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                         runOnUiThread {
                             if (isFinishing || isDestroyed) return@runOnUiThread
                             var remap = hardware.rightCtrlAsMeta
-                            android.app.AlertDialog.Builder(this@WaylandActivity)
+                            SettingsDialog(this@WaylandActivity)
                                 .setTitle("桌面输入设备")
                                 .setMultiChoiceItems(arrayOf("触摸屏", "M-Pencil", "右 Ctrl 作为 Super"), enabled + hardware.rightCtrlAsMeta) { _, i, checked ->
                                     if (i == 2) remap = checked else enabled[i] = checked
@@ -229,6 +206,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                 for (i in 0 until childCount) {
                     val item = getChildAt(i)
                     if (item is Button) {
+                        item.typeface = Typeface.DEFAULT_BOLD
                         item.surface(0xff413446)
                         item.setTextColor(0xfff8ebf5.toInt())
                         (item.layoutParams as LinearLayout.LayoutParams).marginEnd = dp(6)
@@ -280,7 +258,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
             }
             display.addView(loading)
             controls.tag = "desktopControls"
-            display.addView(controls, FrameLayout.LayoutParams(-1,-2,Gravity.TOP).apply {
+            display.addView(controls, FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
                 setMargins(dp(16),dp(12),dp(16),0)
             })
         }
@@ -289,25 +267,23 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
             hardware.rightCtrlAsMeta = getPreferences(MODE_PRIVATE).getBoolean("rightCtrlMeta", false)
         }
         view.requestFocus()
-        worker.execute {
-            try {
-                WaylandBridge.exclusive { session() }
-            } catch (error: Throwable) {
-                Log.e(TAG, "session failed", error)
-                runOnUiThread {
-                    status.text = "Wayland 启动失败 · ${error.message}"
-                    if (plasma) {
-                        loading?.visibility = View.GONE
-                        controls.visibility = View.VISIBLE
-                        syncCapture()
-                    }
-                }
-            }
+        engine.attach(this)
+        if (!plasma) engine.start {}
+    }
+
+    internal fun failed(message: String) {
+        status.text = "Wayland 启动失败 · $message"
+        if (plasma) SettingsDialog(this).setTitle("桌面启动失败").setMessage(message)
+            .setPositiveButton("返回") { _, _ -> finish() }.show()
+        if (plasma) {
+            loading?.visibility = View.GONE
+            controls.visibility = View.VISIBLE
+            syncCapture()
         }
     }
 
     private fun allowExit(): Boolean {
-        val desktop = penSession ?: return true
+        val desktop = engine.penSession ?: return true
         return try {
             if (desktop.reserveExit()) true else {
                 Toast.makeText(this, "APT 正在维护软件，请完成后再退出", Toast.LENGTH_SHORT).show()
@@ -326,7 +302,11 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun finish() {
-        if (allowExit()) super.finish()
+        if (!::engine.isInitialized || allowExit()) {
+            if (::engine.isInitialized) engine.stop()
+            super.finish()
+            if (plasma) overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        }
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -334,6 +314,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         if (plasma != intent.getBooleanExtra("plasma", false) || quick != intent.getBooleanExtra("quick", false) || kwin != intent.getBooleanExtra("kwin", false) || pool != intent.getBooleanExtra("pool", false) || zink != intent.getBooleanExtra("zink", false) ||
             (!zink && !pool && dma != intent.getBooleanExtra("dma", false))) {
             if (!allowExit()) return
+            engine.stop()
             setIntent(intent)
             recreate()
         }
@@ -341,10 +322,10 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
 
     override fun surfaceCreated(holder: SurfaceHolder) {}
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        synchronized(lock) {
+        synchronized(engine.lock) {
             updateArea(width, height)
-            generation++
-            output = holder
+            engine.generation++
+            engine.output = holder
             Log.i(TAG, "surface $area")
         }
     }
@@ -355,50 +336,36 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         val w = (W * scale).toInt()
         val h = (H * scale).toInt()
         if (plasma && reserved == 0 && width - w <= 3 && height - h <= 3) {
-            area = Rect(0, 0, width, height)
-            refresh = true
+            engine.area = Rect(0, 0, width, height)
+            engine.refresh = true
             return
         }
         val x = (width - w) / 2
         val y = (available - h) / 2
-        area = Rect(x, y, x + w, y + h)
-        refresh = true
+        engine.area = Rect(x, y, x + w, y + h)
+        engine.refresh = true
     }
     override fun surfaceDestroyed(holder: SurfaceHolder) {
-        synchronized(lock) { output = null }
+        synchronized(engine.lock) { if (engine.output === holder) engine.output = null }
         Log.i(TAG, "surface destroyed")
     }
     override fun onDestroy() {
-        stopped = true
-        clipboard?.close()
+        engine.detach(this)
+        if (!plasma) engine.stop()
         super.onDestroy()
     }
 
     internal fun send(kind: Int, x: Int, y: Int, code: Int = 0) {
         val time = SystemClock.uptimeMillis().toInt()
-        enqueue {
-            penSession?.input(kind, x, y, code, time) ?: WaylandBridge.input(kind, x, y, code, time)
-        }
-    }
-
-    private fun enqueue(action: () -> Unit) {
-        queue.add(action)
-        if (stream) synchronized(wakeLock) {
-            wakeWriter?.let {
-                try {
-                    Os.write(it.fileDescriptor, pulse, 0, 1)
-                } catch (e: android.system.ErrnoException) {
-                    // A full nonblocking pipe already has a pending wakeup.
-                    if (e.errno != android.system.OsConstants.EAGAIN) throw e
-                }
-            }
+        engine.enqueue {
+            engine.penSession?.input(kind, x, y, code, time) ?: WaylandBridge.input(kind, x, y, code, time)
         }
     }
 
     override fun onResume() {
         super.onResume()
         resumed = true
-        clipboard?.focus(hasWindowFocus())
+        engine.focus(this, hasWindowFocus())
         if (plasma) getSystemService(InputManager::class.java).registerInputDeviceListener(mouseListener, null)
         syncCapture()
         if (kwin) getSystemService(InputManager::class.java).registerInputDeviceListener(hardware, null)
@@ -407,7 +374,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus && plasma) immersive()
-        clipboard?.focus(hasFocus && resumed)
+        engine.focus(this, hasFocus && resumed)
         syncCapture()
         if (!hasFocus) {
             hardware.releaseAll()
@@ -419,7 +386,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         resumed = false
         cornerPending = false
         desktopView.removeCallbacks(cornerTimeout)
-        clipboard?.focus(false)
+        engine.focus(this, false)
         if (plasma) getSystemService(InputManager::class.java).unregisterInputDeviceListener(mouseListener)
         syncCapture()
         if (kwin) getSystemService(InputManager::class.java).unregisterInputDeviceListener(hardware)
@@ -632,299 +599,4 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         return true
     }
 
-    private var pendingSlot: String? = null
-    private var firstDesktopFrame = 0L
-    private fun confirmDesktop(desktop: KWinSession) {
-        if (!desktop.shellRunning()) return
-        val slot = pendingSlot
-        if (slot == null) {
-            if (plasma && loading != null) runOnUiThread { revealDesktop() }
-            return
-        }
-        val now = SystemClock.uptimeMillis()
-        if (firstDesktopFrame == 0L) firstDesktopFrame = now
-        if (now - firstDesktopFrame < 2500) return
-        val services = desktop.sessionNames()
-        check(listOf("org.kde.KWin", "org.kde.plasmashell", "org.kde.kded6", "org.kde.ActivityManager")
-            .all { "\"$it\"" in services }) { "Sid 桌面服务未就绪" }
-        DesktopSlots.confirm(applicationContext, slot)
-        pendingSlot = null
-        if (slot == DesktopSlots.daily(applicationContext) && DesktopClipboard.enabled(this)) {
-            val child = runCatching { desktop.clipboard() }.getOrNull()
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                if (child == null) android.widget.Toast.makeText(this, "剪贴板启动失败", android.widget.Toast.LENGTH_SHORT).show()
-                else clipboard = DesktopClipboard(this, child).also { it.focus(resumed && hasWindowFocus()) }
-            }
-        }
-        runOnUiThread {
-            status.text = "Plasma 6.8.4 · $W × $H"
-            revealDesktop()
-        }
-    }
-
-    private fun session() {
-        if (kwin) {
-            runOnUiThread { status.text = if (plasma) "正在准备 Plasma 6.8.4 会话…" else "正在准备独立的 Debian 13 / KWin 6 会话…" }
-            val debug = plasma && DesktopSlots.enabled(this)
-            pendingSlot = when {
-                !plasma -> null
-                debug && intent.getBooleanExtra(DesktopSlots.LEGACY, false) -> null
-                debug && intent.hasExtra(DesktopSlots.EXTRA) -> intent.getStringExtra(DesktopSlots.EXTRA)
-                debug && intent.hasExtra("candidate") -> null
-                else -> DesktopSlots.daily(applicationContext)
-            }
-            pendingSlot?.let { DesktopSlots.begin(applicationContext, it) }
-            val candidate = pendingSlot ?: if (debug) intent.getStringExtra("candidate") else null
-            KWinSession(applicationContext, quick, plasma, W, candidate = candidate).use { desktop ->
-                penSession = desktop
-                desktop.run { process, log ->
-                    render(process, log, desktop)
-                }
-            }
-            return
-        }
-        val shell = DebianRuntime.prepare(applicationContext, false)
-        val root = File(filesDir, "trixie")
-        val runtime = File(root, "run/estoile").apply { mkdirs() }
-        Os.chmod(runtime.path, 448) // 0700
-        val dir = File(cacheDir, if (zink) "glwindow" else if (dma) "present" else "wayland").apply { mkdirs() }
-        val libs = if (zink) ZinkProbe.libraries(applicationContext) else dir
-        if (dma && !zink) {
-            GpuProbe.extract(this, dir)
-            File(dir, "turnip.json").writeText(
-                """{"file_format_version":"1.0.0","ICD":{"library_path":"$dir/turnip.so","api_version":"1.4.0"}}""")
-        } else if (!dma) for (name in listOf("target", "libwayland-client.so.0", "libffi.so.8")) {
-            assets.open("wayland/$name").use { source ->
-                File(dir, name).outputStream().use { source.copyTo(it) }
-            }
-        }
-        val program = File(libs, if (zink) "zink-probe" else if (dma) "gpu-probe" else "target")
-        check(program.setExecutable(true))
-        val lib = File(root, "usr/lib/aarch64-linux-gnu")
-        val ld = File(lib, "ld-linux-aarch64.so.1")
-        val exec = File(applicationInfo.nativeLibraryDir, "libddexec.so")
-        val log = File(dir, "client.log")
-        val builder = ProcessBuilder(exec.path, ld.path, ld.path, "--library-path",
-            "$libs:$lib:$root/usr/lib", "--argv0", program.name, program.path)
-        if (dma) builder.command().add(if (pool) "--pool" else "--wayland")
-        builder.directory(dir).redirectErrorStream(true).redirectOutput(log)
-        builder.environment().apply {
-            clear()
-            for (entry in shell.env) put(entry.substringBefore('='), entry.substringAfter('='))
-            put("DDNATV_REAL_EXE", program.path)
-            if (zink) {
-                ZinkProbe.configure(this, libs)
-                put("LD_PRELOAD", getValue("LD_PRELOAD") + ":$libs/egl-kgsl.so")
-            } else if (dma) put("VK_DRIVER_FILES", "$dir/turnip.json")
-            put("PWD", dir.path)
-            put("XDG_RUNTIME_DIR", "/run/estoile")
-            put("WAYLAND_DISPLAY", "wayland-0")
-        }
-        ParcelFileDescriptor.open(File("/dev/null"), ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
-            val bridge = WaylandBridge
-            try {
-                check(bridge.open("$runtime/wayland-0", W, H, fd.fd) == 0) { "wayland-0" }
-                val name = "estoile-${java.util.UUID.randomUUID()}"
-                val buffers = mutableListOf<android.hardware.HardwareBuffer>()
-                val socket = if (pool) android.net.LocalServerSocket(name) else null
-                try {
-                    if (pool) builder.environment()["ESTOILE_FRAME_SOCKET"] = name
-                    val client = builder.start()
-                    try {
-                        if (socket != null) {
-                            DmaFrame.sendPool(socket, buffers)
-                            renderPool(client, log, buffers)
-                        } else render(client, log)
-                    } finally {
-                        client.destroyForcibly().waitFor()
-                    }
-                } finally {
-                    socket?.close()
-                    buffers.forEach { it.close() }
-                }
-            } finally {
-                bridge.close()
-            }
-        }
-    }
-
-    private fun renderPool(client: Process, log: File, buffers: List<android.hardware.HardwareBuffer>) {
-        var screen: PoolDisplay? = null
-        var ready = false
-        val deadline = SystemClock.uptimeMillis() + 10000
-        try {
-            while (!stopped) {
-                check(client.isAlive) { log.readText().takeLast(160) }
-                check(ready || SystemClock.uptimeMillis() < deadline) { "AHB 首帧超时" }
-                if (synchronized(lock) { output == null }) {
-                    screen?.close()
-                    screen = null
-                    Thread.sleep(40)
-                    continue
-                }
-                val frame = WaylandBridge.step(null, SystemClock.uptimeMillis().toInt(), 16)
-                if (frame == 0) continue
-                check(frame in 2..4) { "AHB slot $frame" }
-                synchronized(lock) {
-                    val holder = output
-                    if (holder != null) {
-                        if (refresh || screen == null) {
-                            screen?.close()
-                            screen = PoolDisplay()
-                            screen!!.attach(holder.surface, buffers)
-                            refresh = false
-                        }
-                        screen!!.draw(frame-2, area)
-                        if (!ready) {
-                            ready = true
-                            runOnUiThread {
-                                status.text = "Turnip   /   linux-dmabuf v3   ·   1280 × 800   ·   AHB × 3   ·   EGLImage"
-                            }
-                        }
-                    }
-                }
-                WaylandBridge.release()
-            }
-        } finally {
-            screen?.close()
-        }
-    }
-
-    private fun streamDesktop(client: Process, log: File, desktop: KWinSession, screen: PoolDisplay) {
-        val pipe = ParcelFileDescriptor.createPipe()
-        val tid = android.os.Process.myTid()
-        val priority = android.os.Process.getThreadPriority(tid)
-        try {
-            // The executor is reused by the other desktop modes.
-            runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY) }
-            Os.fcntlInt(pipe[1].fileDescriptor, android.system.OsConstants.F_SETFL, android.system.OsConstants.O_NONBLOCK)
-            check(WaylandBridge.watchInput(pipe[0].fd) == 0)
-            synchronized(wakeLock) { wakeWriter = pipe[1] }
-            var bound = -1
-            var ready = false
-            val deadline = SystemClock.uptimeMillis() + 10000
-            while (!stopped) {
-                check(client.isAlive) { "exit ${client.exitValue()} · ${log.readText().takeLast(150)}" }
-                desktop.tick()
-                while (true) (queue.poll() ?: break).invoke()
-                val now = SystemClock.uptimeMillis()
-                val frame = WaylandBridge.step(null, now.toInt(), 16)
-                check(frame >= 0) { "Wayland dispatch" }
-                if (!ready) {
-                    check(now < deadline) { "首帧超时" }
-                    if (frame == 0) continue
-                    ready = true
-                    desktop.requestSupportInfo()
-                    runOnUiThread { status.text = "Plasma 6.8.4 · Adreno 660 · $W × $H" }
-                }
-                synchronized(lock) {
-                    val holder = output
-                    if (holder == null) {
-                        if (bound >= 0) screen.setWindow(null)
-                        bound = -1
-                    } else if (frame == 1 || refresh) {
-                        if (bound != generation) {
-                            screen.setWindow(holder.surface)
-                            bound = generation
-                        }
-                        val start = System.nanoTime()
-                        screen.draw(0, area, holder.surfaceFrame.height() - area.bottom)
-                        refresh = false
-                        reportFrame(start)
-                    }
-                }
-                if (bound >= 0 && ready) confirmDesktop(desktop)
-            }
-        } finally {
-            runCatching { android.os.Process.setThreadPriority(priority) }
-            synchronized(wakeLock) { wakeWriter = null }
-            WaylandBridge.watchInput(-1)
-            pipe.forEach { it.close() }
-        }
-    }
-
-    private fun reportFrame(start: Long) {
-        val listener = onFrame ?: return
-        val end = System.nanoTime()
-        listener(end, WaylandBridge.transferNs(), end - start, WaylandBridge.updatedPixels())
-    }
-
-    private fun render(client: Process, log: File, desktop: KWinSession? = null) {
-        if (stream && desktop != null) {
-            PoolDisplay(W, H).use { screen ->
-                val attached = runCatching { screen.attach(null, emptyList()) }
-                if (attached.isSuccess) return streamDesktop(client, log, desktop, screen)
-                Log.w(TAG, "EGL initialization failed, using bitmap", attached.exceptionOrNull())
-            }
-        }
-        var activeUntil = 0L
-        val bitmap = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) }
-        check(bitmap.rowBytes == W * 4)
-        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-        var frames = 0
-        var dispatchNs = 0L
-        var canvasNs = 0L
-        var ready = false
-        val deadline = SystemClock.uptimeMillis() + 10000
-        while (!stopped) {
-            // Stop dispatching frame callbacks while Android has no output.
-            if (dma && ready && synchronized(lock) { output == null }) {
-                Thread.sleep(40)
-                continue
-            }
-            check(client.isAlive) { "exit ${client.exitValue()} · ${log.readLines().takeLast(2).joinToString(" ").takeLast(150)}" }
-            desktop?.tick()
-            while (true) (queue.poll() ?: break).invoke()
-            val now = SystemClock.uptimeMillis()
-            val start = System.nanoTime()
-            val frame = WaylandBridge.step(bitmap, now.toInt(), if (now < activeUntil) 2 else 16)
-            check(frame >= 0) { "Wayland dispatch" }
-            if (frame == 1) {
-                if (zink && !ready) {
-                    check(WaylandBridge.bufferType() == 2) { "Zink 未通过 DMA-BUF 提交" }
-                    check((bitmap.getPixel(W/2,H/2) and 0xffffff) != 0) { "Zink 首帧为黑色" }
-                }
-                dispatchNs += System.nanoTime() - start
-                activeUntil = now + 200
-                if (!ready) {
-                    ready = true
-                    desktop?.requestSupportInfo()
-                    Log.i(TAG, "first frame dma=$dma")
-                    runOnUiThread {
-                        status.text = if (plasma) "Plasma 6.8.4 · Adreno 660 · $W × $H"
-                            else if (quick) "Debian 13   ·   KWin 6   ·   Qt Quick   ·   1280 × 800"
-                            else if (kwin) "KWin 6   ·   wayland-0 → wayland-1   ·   1280 × 800   ·   QPainter   ·   长按此处回放笔迹"
-                            else if (zink) "Zink   /   OpenGL   ·   EGL Wayland   ·   1280 × 800   ·   DMA-BUF 复制"
-                            else if (dma) "Turnip   /   linux-dmabuf v3   ·   1280 × 800   ·   三缓冲   ·   CPU 复制"
-                            else "Debian 13   /   wayland-0   ·   1200 × 750   ·   触摸拖动或移动鼠标   ·   方向键微调   ·   空格居中"
-                    }
-                }
-            }
-            check(ready || SystemClock.uptimeMillis() < deadline) { "首帧超时" }
-            synchronized(lock) {
-                val holder = output
-                if (ready && holder != null && (frame == 1 || refresh)) {
-                    val drawStart = System.nanoTime()
-                    val canvas = holder.lockHardwareCanvas()
-                    try {
-                        canvas.drawColor(0xff080e19.toInt())
-                        canvas.drawBitmap(bitmap, null, area, paint)
-                        refresh = false
-                    } finally {
-                        holder.unlockCanvasAndPost(canvas)
-                    }
-                    reportFrame(drawStart)
-                    if (desktop != null) confirmDesktop(desktop)
-                    canvasNs += System.nanoTime() - drawStart
-                    if (++frames == 100) {
-                        Log.i(TAG, "100 frames: dispatch+copy ${dispatchNs/100000} us, canvas ${canvasNs/100000} us avg")
-                        frames = 0
-                        dispatchNs = 0
-                        canvasNs = 0
-                    }
-                }
-            }
-        }
-    }
 }

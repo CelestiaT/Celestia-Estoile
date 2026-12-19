@@ -50,6 +50,7 @@ internal fun Context.wallpaper() = ImageView(this).apply {
 internal fun Context.caption(value: String, size: Int, tint: Long = 0xfffaf1f6) = TextView(this).apply {
     text = value
     textSize = size.toFloat()
+    typeface = Typeface.create(Typeface.DEFAULT, if (size >= 20) 650 else 550, false)
     setTextColor(tint.toInt())
     includeFontPadding = false
 }
@@ -79,7 +80,7 @@ internal fun Activity.lobby(start: () -> Unit, settings: () -> Unit, shortcuts: 
         FrameLayout.LayoutParams(-2, -2, gravity).apply { setMargins(margin, dp(top), margin, dp(bottom)) }
     screen.addView(caption("Celestia-Estoile", 22).apply {
         letterSpacing = .035f
-        typeface = Typeface.create("sans-serif-medium", 0)
+        typeface = Typeface.create(Typeface.DEFAULT, 600, false)
     }, frame(Gravity.TOP or Gravity.START, 36))
     val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     body.addView(TextClock(this).apply {
@@ -87,7 +88,7 @@ internal fun Activity.lobby(start: () -> Unit, settings: () -> Unit, shortcuts: 
         format12Hour = "HH:mm"
         textSize = 78f
         includeFontPadding = false
-        typeface = Typeface.create("sans-serif-light", 0)
+        typeface = Typeface.create(Typeface.DEFAULT, 600, false)
         setTextColor(Color.WHITE)
     })
     body.addView(TextClock(this).apply {
@@ -120,7 +121,7 @@ internal fun Activity.lobby(start: () -> Unit, settings: () -> Unit, shortcuts: 
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), 0, dp(10), 0)
             addView(caption(name, 21, if (main) 0xff361825 else 0xfffdf3f8).apply {
-                typeface = Typeface.create("sans-serif-medium", 0)
+                typeface = Typeface.create(Typeface.DEFAULT, 600, false)
             })
             addView(caption(sub, 13, if (main) 0xff68434f else 0xffd6c4d2))
         }

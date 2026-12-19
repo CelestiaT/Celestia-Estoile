@@ -88,9 +88,6 @@ internal object PlasmaProfile {
         }
         val logo = File(home, ".config/fastfetch/estoile-fastfetch.txt")
         if (!logo.exists()) asset("estoile-fastfetch.txt", logo)
-        val fetch = File(logo.parentFile, "config.jsonc")
-        if (!fetch.exists() && !File(logo.parentFile, "config.json").exists())
-            fetch.writeText("""{"logo":{"type":"file-raw","source":"/home/celestia/.config/fastfetch/estoile-fastfetch.txt"}}""")
         // KService and D-Bus must select the same Linux 5.4-compatible build.
         if (File(root, "usr/local/bin/ghostty").canExecute()) {
             val launcher = "applications/com.mitchellh.ghostty.desktop"
@@ -111,6 +108,22 @@ internal object PlasmaProfile {
             if (!file.exists()) file.writeText(text)
         }
         initial("kdeglobals", "[KDE]\nLookAndFeelPackage=org.kde.breeze.desktop\n[Icons]\nTheme=breeze\n")
+        // KDE falls back to Konsole when neither preference has been set.
+        val globals = File(config, "kdeglobals")
+        if (packaged && File(root, "usr/local/bin/ghostty").canExecute() &&
+            !File(config, ".estoile-terminal-v39").exists()) {
+            val old = globals.readText()
+            if (!Regex("(?m)^Terminal(Application|Service)=").containsMatchIn(old)) {
+                val prefs = "TerminalApplication=/usr/local/bin/ghostty\nTerminalService=com.mitchellh.ghostty.desktop\n"
+                val section = "[General]\n"
+                val next = if (section in old) old.replaceFirst(section, section + prefs)
+                    else old.trimEnd() + "\n\n" + section + prefs
+                val temp = File.createTempFile("kdeglobals", ".tmp", config)
+                temp.writeText(next)
+                check(temp.renameTo(globals))
+            }
+            File(config, ".estoile-terminal-v39").createNewFile()
+        }
         initial("kscreenlockerrc", "[Daemon]\nAutolock=false\nLockOnResume=false\n")
         if (File(root, "usr/bin/kwrite").isFile) {
             val types = listOf("text/plain", "text/markdown", "text/x-python", "text/x-csrc",

@@ -56,7 +56,7 @@ public class TerminalActivity extends Activity implements TerminalSessionClient,
         view.setFocusableInTouchMode(true);
         font = Math.round(15 * getResources().getDisplayMetrics().density);
         view.setTextSize(font);
-        view.setTypeface(Typeface.MONOSPACE);
+        view.setTypeface(Typeface.create(Typeface.MONOSPACE, 550, false));
         layout.addView(view, new LinearLayout.LayoutParams(-1,0,1));
         keys = new LinearLayout(this);
         key(admin ? "root · 退出" : "退出", this::finish);

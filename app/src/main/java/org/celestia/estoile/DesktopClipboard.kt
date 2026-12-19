@@ -9,7 +9,7 @@ import java.io.DataOutputStream
 import java.util.concurrent.ArrayBlockingQueue
 import kotlin.concurrent.thread
 
-internal class DesktopClipboard(private val activity: WaylandActivity, private val process: Process) {
+internal class DesktopClipboard(private val context: Context, private val process: Process, private val focused: () -> Boolean) {
     companion object {
         const val LIMIT = 256 * 1024
         fun prefs(ctx: Context) = ctx.getSharedPreferences("clipboard", Context.MODE_PRIVATE)
@@ -26,7 +26,8 @@ internal class DesktopClipboard(private val activity: WaylandActivity, private v
         }
     }
 
-    private val manager = activity.getSystemService(ClipboardManager::class.java)
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val manager = context.getSystemService(ClipboardManager::class.java)
     private val listener = ClipboardManager.OnPrimaryClipChangedListener { refresh() }
     private data class Frame(val generation: Int, val bytes: ByteArray)
     private val pending = ArrayBlockingQueue<Frame>(1)
@@ -63,15 +64,15 @@ internal class DesktopClipboard(private val activity: WaylandActivity, private v
                         stream.readFully(bytes)
                         val value = try { bytes.decodeToString(throwOnInvalidSequence = true) }
                             catch (_: java.nio.charset.CharacterCodingException) { continue }
-                        activity.runOnUiThread { publish(id, value) }
+                        main.post { publish(id, value) }
                     }
                 }
             } catch (_: java.io.IOException) {
                 // EOF when the compositor exits.
             } finally {
-                activity.runOnUiThread {
-                    if (!stopped && !activity.isFinishing && !activity.isDestroyed)
-                        Toast.makeText(activity, "剪贴板连接已断开，重新进入桌面可重试", Toast.LENGTH_SHORT).show()
+                main.post {
+                    if (!stopped && focused())
+                        Toast.makeText(context, "剪贴板连接已断开，重新进入桌面可重试", Toast.LENGTH_SHORT).show()
                     close()
                 }
             }
@@ -97,7 +98,7 @@ internal class DesktopClipboard(private val activity: WaylandActivity, private v
     }
 
     private fun refresh(resuming: Boolean = false) {
-        if (!active || !activity.hasWindowFocus()) return
+        if (!active || !focused()) return
         val value = runCatching { plain(manager.primaryClip) }.getOrNull()
         if (value != last) {
             last = value
@@ -106,7 +107,7 @@ internal class DesktopClipboard(private val activity: WaylandActivity, private v
     }
 
     private fun publish(id: Int, value: String) {
-        if (!active || !activity.hasWindowFocus() || id != generation || value == last) return
+        if (!active || !focused() || id != generation || value == last) return
         runCatching {
             manager.setPrimaryClip(ClipData.newPlainText("Celestia-Estoile", value))
             last = value

@@ -13,7 +13,10 @@ menu.currentConfigGroup = ["General"];
 menu.writeConfig("favorites", ["applications:org.kde.dolphin.desktop"]);
 var tasks = panel.addWidget("org.kde.plasma.icontasks");
 tasks.currentConfigGroup = ["General"];
-tasks.writeConfig("launchers", ["applications:org.kde.dolphin.desktop"]);
-panel.addWidget("org.kde.plasma.systemtray");
+tasks.writeConfig("launchers", ["applications:firefox-esr.desktop", "applications:org.kde.dolphin.desktop",
+    "applications:com.mitchellh.ghostty.desktop", "applications:org.kde.kwrite.desktop"]);
+var tray = panel.addWidget("org.kde.plasma.systemtray");
+tray.currentConfigGroup = ["General"];
+tray.writeConfig("scaleIconsToFit", true);
 panel.addWidget("org.kde.plasma.digitalclock");
 panel.addWidget("org.kde.plasma.showdesktop");

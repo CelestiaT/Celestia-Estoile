@@ -20,6 +20,7 @@ internal class DesktopKeyboard(context: Context, private val key: (Int, Boolean)
         val button = TextView(context).apply {
             gravity = Gravity.CENTER
             textSize = if (normal.length > 1) 15f else 19f
+            typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, 550, false)
             setTextColor(0xfffff0f4.toInt())
             fun keyShape(color: Int) = GradientDrawable().apply {
                 cornerRadius = 10 * density

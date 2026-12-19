@@ -15,6 +15,25 @@ import java.io.File
 class MainActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        if (intent.action == android.content.Intent.ACTION_MAIN && DesktopSessionService.resume(this)) {
+            if (!isTaskRoot) finish()
+            else showLobbyOnReturn = true
+            return
+        }
+        buildLobby(state)
+    }
+
+    private var showLobbyOnReturn = false
+
+    override fun onRestart() {
+        super.onRestart()
+        if (showLobbyOnReturn) {
+            showLobbyOnReturn = false
+            buildLobby(Bundle())
+        }
+    }
+
+    private fun buildLobby(state: Bundle?) {
         immersive()
         val dp = resources.displayMetrics.density
         val pad = dp(24)
@@ -56,24 +75,29 @@ class MainActivity : Activity() {
         panel = groups[0]
         val legacy = File(filesDir, "m3/plasma68/.ready").isFile
         fun launchDesktop(slot: String?) {
+            if (DesktopSessionService.resume(this)) return
             val context = this
             val launch = android.content.Intent(context, WaylandActivity::class.java)
                 .putExtra("kwin", true).putExtra("plasma", true)
+            fun enter() {
+                startActivity(launch)
+                overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            }
             if (slot != null) launch.putExtra(DesktopSlots.EXTRA, slot)
             else launch.putExtra(DesktopSlots.LEGACY, true)
             if (slot != null && DesktopSlots.interrupted(context, slot)) {
-                android.app.AlertDialog.Builder(context)
+                SettingsDialog(context)
                     .setTitle("上次软件维护未完成")
                     .setMessage("可先返回并选择另一份 Sid 桌面。要恢复此副本，请在 Ghostty 中运行 sudo apt recover 查看计划。确认只需继续配置后，再运行 sudo apt recover apply。")
-                    .setPositiveButton("启动并检查") { _, _ -> startActivity(launch) }
+                    .setPositiveButton("启动并检查") { _, _ -> enter() }
                     .setNegativeButton("返回", null).show()
             } else if (slot != null && DesktopSlots.read(context).booting == slot) {
-                android.app.AlertDialog.Builder(context)
+                SettingsDialog(context)
                     .setTitle("上次启动未完成")
                     .setMessage("可重试，或返回后在维护与开发测试中选择其他副本。")
-                    .setPositiveButton("重试") { _, _ -> startActivity(launch) }
+                    .setPositiveButton("重试") { _, _ -> enter() }
                     .setNegativeButton("返回", null).show()
-            } else startActivity(launch)
+            } else enter()
         }
         val daily = runCatching { DesktopSlots.daily(this) }
         if (daily.isFailure) label("日用系统记录损坏，请使用维护入口", 14f)
@@ -103,7 +127,7 @@ class MainActivity : Activity() {
             title()
             setOnClickListener {
                 val widths = PlasmaProfile.widths
-                android.app.AlertDialog.Builder(this@MainActivity)
+                SettingsDialog(this@MainActivity)
                     .setTitle("下次启动桌面时使用")
                     .setSingleChoiceItems(widths.map { "$it × ${PlasmaProfile.height(context, it)}" }.toTypedArray(),
                         widths.indexOf(PlasmaProfile.width(context))) { dialog, index ->
@@ -130,7 +154,7 @@ class MainActivity : Activity() {
             updateLabel()
             setOnClickListener {
                 val enable = !DesktopClipboard.enabled(context)
-                android.app.AlertDialog.Builder(this@MainActivity)
+                SettingsDialog(this@MainActivity)
                     .setTitle(if (enable) "开启双向文字剪贴板？" else "关闭双向文字剪贴板？")
                     .setMessage("下次启动日常桌面生效。桌面在前台时，Android 和 Linux 应用可互相读取复制的文字，进入桌面时会导入 Android 当前文字。剪贴板历史可能保留副本，请勿复制密码等敏感信息。关闭不会清除历史。")
                     .setPositiveButton(if (enable) "开启" else "关闭") { _, _ ->
@@ -209,7 +233,7 @@ class MainActivity : Activity() {
                         Toast.makeText(context, it.message, Toast.LENGTH_LONG).show()
                         return@setOnClickListener
                     }
-                    android.app.AlertDialog.Builder(context)
+                    SettingsDialog(context)
                         .setTitle("Sid 独立目录 · 各自保留文件和设置")
                         .setItems(choices.map { it.first }.toTypedArray()) { _, index ->
                             val slot = choices[index].second
@@ -270,6 +294,7 @@ class MainActivity : Activity() {
             val item = group.getChildAt(i)
             fun style(button: Button) {
                 button.isAllCaps = false
+                button.typeface = Typeface.create(Typeface.DEFAULT, 600, false)
                 button.gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 button.surface(0xff382f3e, 16)
                 button.setPadding(dp(18),dp(12),dp(18),dp(12))
@@ -298,7 +323,7 @@ class MainActivity : Activity() {
             tabs.add(tab)
             nav.addView(tab, LinearLayout.LayoutParams(-1,-2).apply { marginEnd = pad; bottomMargin = dp(4) })
         }
-        nav.addView(caption("Celestia-Estoile   0.22", 13, 0xffcbbac9).apply {
+        nav.addView(caption("Celestia-Estoile   0.23", 13, 0xffcbbac9).apply {
             gravity = Gravity.BOTTOM
             setPadding(dp(14),0,0,dp(6))
         }, LinearLayout.LayoutParams(-1,0,1f))

@@ -1,7 +1,6 @@
 package org.celestia.estoile
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -54,10 +53,10 @@ internal object Sharing {
             items.add("用系统文件管理器打开 HOME")
         }
         fun confirm(message: String, action: () -> Unit) {
-            AlertDialog.Builder(this).setMessage(message)
+            SettingsDialog(this).setMessage(message)
                 .setPositiveButton("继续") { _, _ -> action() }.setNegativeButton("取消", null).show()
         }
-        AlertDialog.Builder(this).setTitle("双向文件共享").setItems(items.toTypedArray()) { _, which ->
+        SettingsDialog(this).setTitle("双向文件共享").setItems(items.toTypedArray()) { _, which ->
             when (which) {
                 0 -> if (current == null) confirm("在系统文件选择器中提供日用 /home/celestia。获授权的应用可修改或删除文件。默认不共享隐藏文件。") {
                     configure(this, true)

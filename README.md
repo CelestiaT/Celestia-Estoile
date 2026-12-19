@@ -1,8 +1,8 @@
 # Celestia-Estoile
 
-面向 Snapdragon 888 / Adreno 660 的横屏 Linux 桌面。Android 应用私有目录中运行 Debian Sid ARM64 固定快照、KDE Plasma 6.8.4 和 Wayland，无需 Android root 或 proot。当前调试版 0.22.0-dev。详见 [移植计划](Celestia-Estoile-Plan.md) 和 [M4 迁移与回退](M4-Plan.md#14-m4f-日用桌面)。
+面向 Snapdragon 888 / Adreno 660 的横屏 Linux 桌面。Android 应用私有目录中运行 Debian Sid ARM64 固定快照、KDE Plasma 6.8.4 和 Wayland，无需 Android root 或 proot。当前调试版 0.23.0-dev。详见 [移植计划](Celestia-Estoile-Plan.md) 和 [M4 迁移与回退](M4-Plan.md#14-m4f-日用桌面)。
 
-已迁移设备选择 **celestia** 进入全屏桌面，选择 **root** 打开配置与调试。用手指双击左上角唤出工具条，点「返回」结束桌面，点「收起」继续全屏。详见 [M3.8 全屏与主题](FULLSCREEN.md)。在 Ghostty 中使用 celestia 和 Zsh。APK 不含完整桌面镜像，单独安装 APK 不会自动迁移或部署系统。
+已迁移设备选择 **celestia** 进入全屏桌面，选择 **root** 打开配置与调试。用手指双击左上角唤出工具条，点「返回」结束桌面，点「收起」继续全屏。切换应用后可通过应用图标或常驻通知恢复会话。详见 [M3.9 会话管理](SESSION.md) 与 [全屏与主题](FULLSCREEN.md)。在 Ghostty 中使用 celestia 和 Zsh。APK 不含完整桌面镜像，单独安装 APK 不会自动迁移或部署系统。
 
 ```sh
 sudo apt update
@@ -374,7 +374,7 @@ adb -s "$SERIAL" shell am instrument -w -e preview 68 -e apps krita org.celestia
 
 ### 外接鼠标和键盘
 
-0.15.3-dev 的 Plasma 桌面在单窗口前台发现外接鼠标时自动请求 Android 指针捕获。此时 Linux 光标限制在桌面内，触摸顶栏「释放鼠标」可恢复 Android 指针，再点「捕获鼠标」重新启用。失焦、暂停或断开鼠标时释放捕获。部分系统在未捕获时会将滚轮改写成光标移动，把中键改写成返回。捕获期间，虚拟键盘发出的非虚拟硬键 Back 也会按中键处理。滚轮只发送 Wayland 轴事件，左右中三键分别跟踪按下和释放。
+0.15.3-dev 的 Plasma 桌面在单窗口前台发现外接鼠标时自动请求 Android 指针捕获。此时 Linux 光标限制在桌面内，从 0.23 起，展开工具条时释放 Android 指针，收起时恢复捕获。失焦、暂停或断开鼠标时释放捕获。部分系统在未捕获时会将滚轮改写成光标移动，把中键改写成返回。捕获期间，虚拟键盘发出的非虚拟硬键 Back 也会按中键处理。滚轮只发送 Wayland 轴事件，左右中三键分别跟踪按下和释放。
 
 Plasma 6.8 已启用 KWin 全局快捷键。若 Android 拦截 Win，点「输入设备」勾选「右 Ctrl 作为 Super」并应用。此选项默认关闭，开启后左 Ctrl 仍可正常使用。物理键盘优先使用 Linux 扫描码，缺少扫描码时回退到常用 Android 键码。键盘布局和长按重复由 Linux 会话处理。Android 拦截的系统快捷键可能无法传入桌面。窗口失焦、应用暂停或键盘断连时释放按键。
 

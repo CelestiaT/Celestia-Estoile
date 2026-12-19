@@ -1,5 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
     <application android:label="Celestia-Estoile" android:allowBackup="false"
         android:icon="@mipmap/launcher" android:theme="@style/Estoile">
@@ -7,7 +9,10 @@
             android:exported="true" android:grantUriPermissions="true" android:permission="android.permission.MANAGE_DOCUMENTS">
             <intent-filter><action android:name="android.content.action.DOCUMENTS_PROVIDER"/></intent-filter>
         </provider>
-        <activity android:name=".WaylandActivity" android:screenOrientation="sensorLandscape" android:exported="false"/>
+        <service android:name=".DesktopSessionService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Keep the active Linux desktop and its applications running while the user switches windows"/>
+        </service>
+        <activity android:name=".WaylandActivity" android:launchMode="singleTop" android:configChanges="keyboard|keyboardHidden|navigation|screenSize|orientation|screenLayout|smallestScreenSize" android:screenOrientation="sensorLandscape" android:exported="false"/>
         <activity android:name=".TerminalActivity" android:screenOrientation="sensorLandscape"
             android:windowSoftInputMode="adjustResize" android:exported="false"/>
         <activity android:name=".MainActivity" android:screenOrientation="sensorLandscape"

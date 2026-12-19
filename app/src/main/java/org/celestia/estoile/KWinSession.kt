@@ -293,7 +293,7 @@ internal class KWinSession(
                 if (!proc.waitFor(5, TimeUnit.SECONDS)) proc.destroyForcibly()
             }.onFailure { android.util.Log.w("Estoile", "Dolphin places unavailable", it) }
         }
-        if (plasma && !File(root, "home/celestia/.config/.estoile-panel-v38").exists()) {
+        if (plasma && !File(root, "home/celestia/.config/.estoile-panel-v39").exists()) {
             val script = context.assets.open("desktop-theme.py").bufferedReader().use { it.readText() }
             val update = launch("python3", "-I", "-c", script, report = "desktop-theme")
             if (!update.waitFor(5, TimeUnit.SECONDS)) update.destroyForcibly().waitFor()
