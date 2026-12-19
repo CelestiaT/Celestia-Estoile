@@ -33,6 +33,7 @@ internal object WaylandBridge {
         }
     }
 
+    external fun tryMaintenanceLock(fd: Int): Int
     external fun open(path: String, width: Int, height: Int, fd: Int, device: Long = 0, scale120: Int = 120): Int
     external fun step(bitmap: Bitmap?, time: Int, timeout: Int): Int
     external fun input(kind: Int, x: Int, y: Int, code: Int, time: Int): Int
@@ -68,7 +69,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
     private val pulse = byteArrayOf(1)
     private var generation = 0
     private val queue = ConcurrentLinkedQueue<() -> Unit>()
-    private var penSession: KWinSession? = null // Worker only.
+    @Volatile private var penSession: KWinSession? = null
     internal fun onDesktop(action: (KWinSession) -> Unit) {
         enqueue { penSession?.let(action) }
     }
@@ -246,10 +247,34 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
+    private fun allowExit(): Boolean {
+        val desktop = penSession ?: return true
+        return try {
+            if (desktop.reserveExit()) true else {
+                Toast.makeText(this, "APT 正在维护软件，请完成后再退出", Toast.LENGTH_SHORT).show()
+                false
+            }
+        } catch (error: Exception) {
+            Log.e(TAG, "Cannot check APT lock", error)
+            Toast.makeText(this, "无法检查 APT 锁，请稍后重试", Toast.LENGTH_SHORT).show()
+            false
+        }
+    }
+
+    @Deprecated("Android 12 back dispatch")
+    override fun onBackPressed() {
+        if (plasma) finish() else super.onBackPressed()
+    }
+
+    override fun finish() {
+        if (allowExit()) super.finish()
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         if (plasma != intent.getBooleanExtra("plasma", false) || quick != intent.getBooleanExtra("quick", false) || kwin != intent.getBooleanExtra("kwin", false) || pool != intent.getBooleanExtra("pool", false) || zink != intent.getBooleanExtra("zink", false) ||
             (!zink && !pool && dma != intent.getBooleanExtra("dma", false))) {
+            if (!allowExit()) return
             setIntent(intent)
             recreate()
         }
@@ -478,7 +503,9 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
     private fun session() {
         if (kwin) {
             runOnUiThread { status.text = if (plasma) "正在准备 Plasma 6.8.4 会话…" else "正在准备独立的 Debian 13 / KWin 6 会话…" }
-            KWinSession(applicationContext, quick, plasma, W).use { desktop ->
+            val candidate = if (plasma && applicationInfo.flags and
+                android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) intent.getStringExtra("candidate") else null
+            KWinSession(applicationContext, quick, plasma, W, candidate = candidate).use { desktop ->
                 penSession = desktop
                 desktop.run { process, log ->
                     render(process, log, desktop)

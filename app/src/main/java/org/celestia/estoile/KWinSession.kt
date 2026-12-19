@@ -349,7 +349,41 @@ internal class KWinSession(
         check(inner?.isAlive != false) { "内层客户端退出 · " + File(logs,"$clientName.log").readText().takeLast(120) }
     }
 
+    // Retain the lock from the UI's decision through worker teardown. A second
+    // maintenance command cannot slip in between finish() and onDestroy().
+    private var exitLock: ParcelFileDescriptor? = null
+    private var ended = false
+
+    @Synchronized
+    fun reserveExit(): Boolean {
+        if (ended || exitLock != null || !plasma || !PlasmaProfile.managed(root)) return true
+        if (!run.isDirectory) return true
+        val fd = ParcelFileDescriptor.open(File(run, "apt.lock"),
+            ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_READ_WRITE)
+        try {
+            val error = WaylandBridge.tryMaintenanceLock(fd.fd)
+            if (error == android.system.OsConstants.EAGAIN) return false
+            check(error == 0) { "flock failed ($error)" }
+            exitLock = fd
+            return true
+        } finally {
+            if (exitLock !== fd) fd.close()
+        }
+    }
+
     override fun close() {
+        try {
+            stopChildren()
+        } finally {
+            synchronized(this) {
+                ended = true
+                exitLock?.close()
+                exitLock = null
+            }
+        }
+    }
+
+    private fun stopChildren() {
         writer?.interrupt()
         for (child in children.asReversed()) {
             if (!child.isAlive) continue

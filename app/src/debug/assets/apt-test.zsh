@@ -24,7 +24,7 @@ case $1 in
     install)
         print -u3 update
         sudo apt update
-        apt show hello
+        apt show hello | cat
         print -u3 install
         sudo apt -y install hello kcalc
         grep -Fx hello /var/lib/estoile/added

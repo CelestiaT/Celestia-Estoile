@@ -4,6 +4,7 @@ set -eu
 tool=$1 op=$2
 shift 2
 case $tool in apt|apt-get) ;; *) exit 2 ;; esac
+if [[ -f /etc/apt/apt.conf.d/96estoile-snapshot ]]; then source /usr/lib/estoile/snapshot; fi
 if [[ $op == update || $op == check ]]; then
     exec "/usr/bin/$tool" -o APT::Update::Error-Mode=any "$op" "$@"
 fi

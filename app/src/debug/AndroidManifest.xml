@@ -2,4 +2,5 @@
     <instrumentation android:name=".FrameTest" android:targetPackage="org.celestia.estoile" />
     <instrumentation android:name=".PlasmaTest" android:targetPackage="org.celestia.estoile" />
     <instrumentation android:name=".PeripheralTest" android:targetPackage="org.celestia.estoile" />
+    <instrumentation android:name=".AptExitTest" android:targetPackage="org.celestia.estoile" />
 </manifest>

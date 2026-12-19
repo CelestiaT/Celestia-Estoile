@@ -1,0 +1,8 @@
+Types: deb
+URIs: https://snapshot.debian.org/archive/debian/20261218T140000Z/
+Suites: sid
+Components: main
+Architectures: arm64
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+By-Hash: no
+PDiffs: no

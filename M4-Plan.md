@@ -307,3 +307,30 @@ tests/m4-apt.sh "$SERIAL" "${DESKTOP##*/}"
 3. 又一次重启后 sudo apt-get -y remove hello kcalc 成功。终端截图确认删除两项，KCalc 桌面文件与 KService 索引项消失，Dolphin 对照仍在，两项从手动新增清单移除。未验证已打开的启动器界面是否立即重绘。
 
 此轮未切换日用根、未迁移用户数据。下一步需处理签名快照在线分发和有效期、维护过程与 Android 会话的退出互斥、异常中断后的审计和恢复，以及可独立操作的用户入口。当前仅有调试 APK 可指定候选，不能在原桌面执行这些安装命令。
+
+## 12. M4d 在线快照与 M4e 退出互斥
+
+### 参考与边界
+
+对照 DroidDeck effe93d04 的 tools/ubuntu 下 setup.sh、apt 配置、remember 与 restore，继续追踪 SessionService.stopSession、onDestroy、GuestWorkers.stopGuests 和 killGuests。DroidDeck 把在线源与手动包恢复放在 Ubuntu 环境中，按会话代次停止工作进程。当前项目只有一个嵌套 Wayland 会话，KWinSession.close 直接终止受管进程。这里沿用阻止新请求后再拆除会话的顺序，以 NativeGuest 和 Android 共用的 BSD flock 串行化包装器与退出。不能用 Java FileChannel 的记录锁替代。
+
+- 以 --snapshot 构建的 estoile-apt 使用 [Debian Snapshot](https://snapshot.debian.org/archive/debian/20261218T140000Z/) 的 Sid main ARM64 源。独立配置指定 Signed-By 和独立列表目录，忽略旧离线测试源，不启用滚动 Sid、Experimental 或第三方源。普通 APK 启动路径不变。只有调试版的内部 Activity 可以指定已验证的 M4 候选目录。
+- sudo apt update 在新目录下载，保留 APT 自带 TLS、发行签名、有效期和包哈希校验。检查 InRelease 与构建清单 SHA-256 一致并检查 ARM64 包索引存在，再首次发布。重复更新验证相同快照，保留现有读者使用的原目录。原目录损坏需恢复，不会自动替换。安装和重装前重新检查 InRelease 摘要及有效期。快照有效至 2026-12-25 08:09:25 UTC。过期应构建经验证的新版本，不能删除时间校验或切换滚动源。没有独立长期签名发布服务。
+- 顶栏返回、Android 12 的 onBackPressed 和切换会话模式前尝试获取 /run/estoile/apt.lock，成功则持有至工作线程清理结束。失败则保留桌面并提示。该机制不覆盖 Android 强停、系统杀进程、KDE 自行注销、关闭终端或绕过包装器的操作。异常中断后的恢复与应用更新互斥仍待实现。
+
+### 复现与结果
+
+从第 10 节已部署的独立根开始。变量含义同第 11 节，DEB 取本次打包输出的最后一行。需安装配套调试 APK，保持亮屏。退出测试只移除专门安装的 hello 与 KCalc。
+
+```sh
+tools/m4-apt-package.sh "$CORE" "$DESKTOP" --snapshot
+tools/m4-snapshot-stage.sh "$SERIAL" "${DESKTOP##*/}" "$DEB"
+tests/m4-apt.sh "$SERIAL" "${DESKTOP##*/}" install
+adb -s "$SERIAL" shell am instrument -w -e candidate "${DESKTOP##*/}" org.celestia.estoile/.AptExitTest
+python3 tests/m4-snapshot.py
+```
+
+- 主机从带时间戳的地址下载 InRelease 和 Packages.xz，均与 desktop/m4.sha256 完全一致。主机模拟测试覆盖首次发布、重复更新、下载失败、缺索引、错误摘要和过期。错误签名由第 11 节的真实 APT 负例覆盖。
+- DBY2-W00 在候选桌面关闭时没有 Android DNS 代理。启动会话后，Ghostty 中通过 HTTPS 刷新索引并安装 hello 和 KCalc，实际打开了计算器。首次运行的 apt show 在分页器等待，结束该测试分页器后继续。改为仅在脚本内管道输出，第二轮自动更新、安装和卸载通过。两轮均使用真实 PTY，UID 为 10312。
+- 真实 WaylandActivity 测试中，Ghostty 运行 sudo apt-get remove hello kcalc，在确认提示处触发返回按钮与 Android 返回回调，Activity 保持运行。通过 Wayland 发送确认键后，APT 清理及 KService 刷新成功，再按返回关闭，Wayland 套接字消失。退出测试结果为 exit=blocked、after=closed。最后两个测试包均已移除。
+- 首次部署分步完成，后续封装为 m4-snapshot-stage.sh。脚本已做源文件匹配和语法检查，尚未从新设备一键串跑。未切换日用系统或迁移用户数据。

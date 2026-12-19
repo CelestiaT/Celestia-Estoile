@@ -26,7 +26,7 @@ for path in staging/fractional-scale/fractional-scale-v1 stable/presentation-tim
     wayland-scanner private-code "$xml" "$base.c"
     protocols+=("$base.c")
 done
-imports libc fcntl mmap munmap ioctl strcmp memset memcpy malloc calloc free close lseek fstat read clock_gettime usleep memcmp
+imports libc flock __errno fcntl mmap munmap ioctl strcmp memset memcpy malloc calloc free close lseek fstat read clock_gettime usleep memcmp
 imports libGLESv3 glPixelStorei glTexSubImage2D
 imports libjnigraphics AndroidBitmap_lockPixels AndroidBitmap_unlockPixels
 guest-gcc "${common[@]}" -O3 -ffreestanding -fPIC -shared -ffixed-x18 -fno-stack-protector -fno-builtin -nostdlib \

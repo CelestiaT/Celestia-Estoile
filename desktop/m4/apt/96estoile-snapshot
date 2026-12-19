@@ -1,0 +1,5 @@
+// The debug candidate uses a single locked source and a separate index.
+Dir::Etc::sourcelist "/usr/share/estoile/sid.sources";
+Dir::Etc::sourceparts "-";
+Dir::State::lists "/var/lib/estoile/sid-20261218/";
+Acquire::https::Timeout "35";

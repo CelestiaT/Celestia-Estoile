@@ -1,5 +1,7 @@
 // Single-window protocol probe. Only the Wayland worker calls these functions.
 #include <jni.h>
+#include <sys/file.h>
+extern int *__errno(void); // Bionic errno accessor (built with cross glibc headers).
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -19,6 +21,10 @@ static int nested, swap_rb, pixels_updated;
 static jlong transfer_ns;
 // Instrumentation only. Sample the same owned DMA-BUF twice before release.
 static int audit_frames, late_frames;
+// Use the same BSD lock as the guest's util-linux flock, not a POSIX record lock.
+JNI(tryMaintenanceLock)(JNIEnv *e, jobject self, jint fd) {
+    return flock(fd, LOCK_EX | LOCK_NB) == 0 ? 0 : *__errno();
+}
 JNI(auditFrames)(JNIEnv *e, jobject self, jboolean enable) {
     int result = late_frames;
     late_frames = 0;
