@@ -11,7 +11,7 @@ with zipfile.ZipFile(sys.argv[1]) as apk:
     assert apk.read("assets/places.py") == open("app/src/main/assets/places.py", "rb").read()
     assert apk.read("assets/sid-boot.sha256") == open("app/src/main/assets/sid-boot.sha256", "rb").read()
     assert 'lib/arm64-v8a/libddexec.so' in apk.namelist()
-    for name in ("Sky.qml", "DesktopSky.qml", "session.conf", "sky.desktop", "layout.js", "favorite.sh"):
+    for name in ("estoile-fastfetch.txt", "session.conf", "layout.js", "favorite.sh"):
         assert apk.read("assets/plasma/" + name), name
     for path in ("lib/arm64-v8a/libffi.so", "lib/arm64-v8a/libwayland-server.so",
                  "lib/arm64-v8a/libestoiledma.so", "lib/arm64-v8a/libestoilewayland.so", "assets/wayland/kgsl68.so", "assets/wayland/libestoile-pen68.so", "assets/wayland/target", "assets/wayland/estoile-clipboard", "assets/wayland/libestoile-pen.so",

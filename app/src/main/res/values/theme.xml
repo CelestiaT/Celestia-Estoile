@@ -1,0 +1,10 @@
+<resources>
+    <color name="space">#140F19</color>
+    <style name="Estoile" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/space</item>
+        <item name="android:colorAccent">#FFB3BC</item>
+        <item name="android:colorControlHighlight">#36FFD9DF</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+</resources>

@@ -2,7 +2,7 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
     <application android:label="Celestia-Estoile" android:allowBackup="false"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:icon="@mipmap/launcher" android:theme="@style/Estoile">
         <provider android:name=".HomeProvider" android:authorities="${applicationId}.documents"
             android:exported="true" android:grantUriPermissions="true" android:permission="android.permission.MANAGE_DOCUMENTS">
             <intent-filter><action android:name="android.content.action.DOCUMENTS_PROVIDER"/></intent-filter>

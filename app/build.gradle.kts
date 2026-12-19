@@ -9,8 +9,8 @@ android {
         applicationId = "org.celestia.estoile"
         minSdk = 28
         targetSdk = 36
-        versionCode = 27
-        versionName = "0.21.0-dev"
+        versionCode = 28
+        versionName = "0.22.0-dev"
         ndk { abiFilters += "arm64-v8a" }
     }
     packaging.jniLibs {
@@ -22,7 +22,8 @@ android {
         assets.directories.add("build/base")
         assets.directories.add("build/desktop")
         assets.directories.add("build/quick-manifest")
-        assets.directories.add("build/plasma-assets")
+        assets.directories.add("build/brand/assets")
+        res.directories.add("build/brand/res")
         assets.directories.add("build/graphics")
         assets.directories.add("build/wayland/assets")
         jniLibs.directories.add("build/wayland/jniLibs")
@@ -92,8 +93,20 @@ val prepareQuick by tasks.registering(Exec::class) {
 }
 tasks.named("preBuild") { dependsOn(prepareQuick) }
 
-val preparePlasma by tasks.registering(Copy::class) {
-    from(rootProject.file("desktop/Sky.qml"))
-    into(layout.buildDirectory.dir("plasma-assets/plasma"))
+val prepareBrand by tasks.registering(Sync::class) {
+    val design = rootProject.file("Estoile-Design")
+    into(layout.buildDirectory.dir("brand"))
+    from(design.resolve("distro_icon/estoile-fastfetch.txt")) { into("assets/plasma") }
+    for ((path, name) in mapOf(
+        "app_icon/png/celestia-estoile-512.png" to "avatar.png",
+        "ref/estoile-ori.png" to "orbit.png",
+        "ref/estoile-rotated-45.png" to "user_orbit.png",
+        "Interstellar_Gura.jpeg" to "interstellar.jpg"
+    )) {
+        from(design.resolve(path)) {
+            into("res/drawable-nodpi")
+            rename { name }
+        }
+    }
 }
-tasks.named("preBuild") { dependsOn(preparePlasma) }
+tasks.named("preBuild") { dependsOn(prepareBrand) }

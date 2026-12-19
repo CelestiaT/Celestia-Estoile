@@ -20,15 +20,15 @@ internal class DesktopKeyboard(context: Context, private val key: (Int, Boolean)
         val button = TextView(context).apply {
             gravity = Gravity.CENTER
             textSize = if (normal.length > 1) 15f else 19f
-            setTextColor(0xffedf2fd.toInt())
+            setTextColor(0xfffff0f4.toInt())
             fun keyShape(color: Int) = GradientDrawable().apply {
-                cornerRadius = 6 * density
+                cornerRadius = 10 * density
                 setColor(color)
             }
             background = android.graphics.drawable.StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_pressed), keyShape(0xff526785.toInt()))
-                addState(intArrayOf(android.R.attr.state_selected), keyShape(0xff366ac1.toInt()))
-                addState(intArrayOf(), keyShape(if (normal.length > 1) 0xff222f44.toInt() else 0xff344057.toInt()))
+                addState(intArrayOf(android.R.attr.state_pressed), keyShape(0xff836677.toInt()))
+                addState(intArrayOf(android.R.attr.state_selected), keyShape(0xff8d4661.toInt()))
+                addState(intArrayOf(), keyShape(if (normal.length > 1) 0xff332838.toInt() else 0xff473b4b.toInt()))
             }
             labels.add {
                 text = if (42 in modifiers) shifted else normal
@@ -64,7 +64,7 @@ internal class DesktopKeyboard(context: Context, private val key: (Int, Boolean)
 
     init {
         orientation = VERTICAL
-        setBackgroundColor(0xff111b2a.toInt())
+        setBackgroundColor(0xff1e1824.toInt())
         val pad = (5 * density).toInt()
         setPadding(pad, pad, pad, pad)
         row().apply {

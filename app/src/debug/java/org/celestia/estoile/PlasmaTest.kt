@@ -50,7 +50,7 @@ class PlasmaTest : Instrumentation() {
     private fun exercise(result: Bundle) {
         val dir = File(targetContext.cacheDir, "plasma68").apply { mkdirs() }
         val w = PlasmaProfile.DEFAULT_WIDTH
-        val h = w * 5 / 8
+        val h = PlasmaProfile.height(targetContext, w)
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) }
         if (devices == "yes" || penTest || painting) {
             File(PlasmaProfile.root(targetContext, candidate), "home/celestia/.config/estoile-input-test.json").delete()

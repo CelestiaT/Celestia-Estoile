@@ -8,27 +8,40 @@ import android.system.Os
 import android.system.OsConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.Gravity
 import android.widget.*
 import java.io.File
 
 class MainActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        immersive()
         val dp = resources.displayMetrics.density
-        val pad = (18 * dp).toInt()
+        val pad = dp(24)
         val row = LinearLayout(this).apply {
-            setBackgroundColor(0xff101723.toInt())
+            setBackgroundColor(0xff16121b.toInt())
             setPadding(pad,pad,pad,pad)
         }
-        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        fun label(text: String, size: Float) = TextView(this).apply {
-            this.text = text
-            textSize = size
-            setTextColor(0xffd9e7fa.toInt())
-            setPadding(0,0,pad,pad / 2)
+        val nav = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        row.addView(nav, LinearLayout.LayoutParams(dp(232), -1))
+        val pages = FrameLayout(this).apply { background = shape(0xff241e2a, 28) }
+        row.addView(pages, LinearLayout.LayoutParams(0,-1,1f))
+        val titles = listOf("桌面显示", "文件与剪贴板", "输入与手写笔", "维护与调试")
+        val groups = titles.map { title ->
+            val items = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(32),pad,dp(32),pad)
+                addView(caption(title, 28).apply { setPadding(0,0,0,pad) })
+            }
+            pages.addView(ScrollView(this).apply { addView(items) })
+            items
+        }
+        var panel = groups[0]
+        fun label(text: String, size: Float) = caption(text, size.toInt(), 0xffd9c6d3).apply {
+            setPadding(dp(4),dp(8),dp(4),dp(12))
             panel.addView(this)
         }
-        label("Celestia-Estoile", 23f)
+        label("更改将在下次进入 Plasma 时生效。", 15f)
         val soc = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else Build.BOARD
         val page = Os.sysconf(OsConstants._SC_PAGESIZE)
         val kgsl = File("/dev/kgsl-3d0").canRead()
@@ -36,7 +49,11 @@ class MainActivity : Activity() {
             it.name == android.content.pm.PackageManager.FEATURE_VULKAN_HARDWARE_VERSION
         }?.version?.let { "${it ushr 22}.${(it ushr 12) and 1023}" } ?: "未知"
         label("${Build.MODEL}  ·  $soc  ·  API ${Build.VERSION.SDK_INT}\n页大小 $page B   KGSL 可读 $kgsl   Vulkan $vk",14f)
-        val pen = label("M-Pencil   在右侧试写或悬停", 14f)
+        panel = groups[2]
+        val pen = label("使用 M-Pencil 在下方试写或悬停，双指轻触清空。", 16f)
+        panel.addView(Ink { pen.text = it }, LinearLayout.LayoutParams(-1, dp(360)))
+        label("触摸屏、笔和键盘映射可在桌面中双击左上角，打开「输入设备」调整。", 15f)
+        panel = groups[0]
         val legacy = File(filesDir, "m3/plasma68/.ready").isFile
         fun launchDesktop(slot: String?) {
             val context = this
@@ -61,14 +78,8 @@ class MainActivity : Activity() {
         val daily = runCatching { DesktopSlots.daily(this) }
         if (daily.isFailure) label("日用系统记录损坏，请使用维护入口", 14f)
         else if (legacy || daily.getOrNull() != null) {
-            val slot = daily.getOrNull()
-            panel.addView(Button(this).apply {
-                tag = "dailyDesktop"
-                text = if (slot == null) "Plasma 6.8.4 · 旧版桌面" else "启动桌面 · Debian Sid · Plasma 6.8.4"
-                setOnClickListener { launchDesktop(slot) }
-            })
             panel.addView(android.widget.CheckBox(this).apply {
-                text = "6.8 下次启动使用 Vulkan 绘制 Qt Quick 界面"
+                text = "使用 Vulkan 绘制 Qt Quick 界面"
                 isChecked = PlasmaProfile.vulkan(context)
                 setOnCheckedChangeListener { _, checked ->
                     context.getSharedPreferences("plasma", MODE_PRIVATE).edit()
@@ -76,7 +87,7 @@ class MainActivity : Activity() {
                 }
             })
             panel.addView(android.widget.CheckBox(this).apply {
-                text = "6.8 下次启动使用 125% 缩放"
+                text = "使用 125% 启动缩放"
                 isChecked = PlasmaProfile.previewScale(context) == 150
                 setOnCheckedChangeListener { _, checked ->
                     context.getSharedPreferences("plasma", MODE_PRIVATE).edit()
@@ -84,17 +95,17 @@ class MainActivity : Activity() {
                 }
             })
         }
-        panel.addView(Button(this).apply {
+        val resolution = Button(this).apply {
             fun title() {
                 val w = PlasmaProfile.width(context)
-                text = "桌面分辨率   $w × ${w * 5 / 8}"
+                text = "桌面分辨率   $w × ${PlasmaProfile.height(context, w)}"
             }
             title()
             setOnClickListener {
                 val widths = PlasmaProfile.widths
                 android.app.AlertDialog.Builder(this@MainActivity)
                     .setTitle("下次启动桌面时使用")
-                    .setSingleChoiceItems(widths.map { "$it × ${it * 5 / 8}" }.toTypedArray(),
+                    .setSingleChoiceItems(widths.map { "$it × ${PlasmaProfile.height(context, it)}" }.toTypedArray(),
                         widths.indexOf(PlasmaProfile.width(context))) { dialog, index ->
                         context.getSharedPreferences("plasma", MODE_PRIVATE).edit()
                             .putInt("width", widths[index]).apply()
@@ -102,8 +113,12 @@ class MainActivity : Activity() {
                         dialog.dismiss()
                     }.show()
             }
-        })
-        val log = label("",14f)
+        }
+        panel.addView(resolution)
+        label("全屏工具条", 20f)
+        label("用手指双击屏幕左上角、按 Android 返回键或 Ctrl + Alt + Home 展开工具条。用「收起」回到全屏，选择「返回」结束桌面。", 15f)
+        panel = groups[1]
+        label("管理 Android 与 Linux 之间的文件和文字交换。", 15f)
         if (daily.getOrNull() != null) panel.addView(Button(this).apply {
             text = "文件共享"
             setOnClickListener { Sharing.show(this@MainActivity) }
@@ -124,9 +139,10 @@ class MainActivity : Activity() {
                     }.setNegativeButton("取消", null).show()
             }
         })
-        val maintenance = Button(this).apply { text = "维护与开发测试" }
-        panel.addView(maintenance)
-        val first = panel.childCount
+        label("共享权限和剪贴板内容可能被桌面应用读取，按需开启。", 14f)
+        panel = groups[3]
+        label("root 为应用内的维护入口。下方独立终端使用 Debian 13 测试环境，日用 Sid 请在 Ghostty 中维护。", 15f)
+        val log = label("",14f)
         val run = Button(this).apply { text = "验证 Debian 13 启动" }
         panel.addView(run)
         fun terminal(title: String, admin: Boolean) {
@@ -181,14 +197,6 @@ class MainActivity : Activity() {
                     .putExtra("kwin", true).addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
             }
         })
-        panel.addView(Button(this).apply {
-            text = "Qt Quick · 天光"
-            setOnClickListener {
-                startActivity(android.content.Intent(this@MainActivity, WaylandActivity::class.java)
-                    .putExtra("kwin", true).putExtra("quick", true)
-                    .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
-            }
-        })
         if (DesktopSlots.enabled(this) && File(filesDir, "m4").isDirectory) {
             if (legacy) panel.addView(Button(this).apply {
                 text = "旧版 Plasma 6.8 · 单次启动（独立资料）"
@@ -210,13 +218,6 @@ class MainActivity : Activity() {
                 }
             })
         }
-        val end = panel.childCount
-        fun diagnostics(show: Boolean) {
-            for (i in first until end) panel.getChildAt(i).visibility = if (show) View.VISIBLE else View.GONE
-            maintenance.text = if (show) "收起维护与开发测试" else "维护与开发测试"
-        }
-        diagnostics(false)
-        maintenance.setOnClickListener { diagnostics(panel.getChildAt(first).visibility != View.VISIBLE) }
         val preview = ImageView(this).apply {
             visibility = View.GONE
             adjustViewBounds = true
@@ -265,14 +266,88 @@ class MainActivity : Activity() {
                 }
             }.start()
         }
-        row.addView(ScrollView(this).apply { addView(panel) }, LinearLayout.LayoutParams(0,-1,0.45f))
-        row.addView(Ink { pen.text = it }, LinearLayout.LayoutParams(0,-1,0.55f))
-        setContentView(row)
+        for (group in groups) for (i in 0 until group.childCount) {
+            val item = group.getChildAt(i)
+            fun style(button: Button) {
+                button.isAllCaps = false
+                button.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                button.surface(0xff382f3e, 16)
+                button.setPadding(dp(18),dp(12),dp(18),dp(12))
+                button.minHeight = dp(56)
+                button.setTextColor(0xfffaeef6.toInt())
+                (button.layoutParams as LinearLayout.LayoutParams).apply {
+                    bottomMargin = dp(6)
+                    marginEnd = dp(4)
+                }
+            }
+            if (item is Button) style(item)
+            if (item is LinearLayout) for (j in 0 until item.childCount) style(item.getChildAt(j) as Button)
+        }
+        val tabs = mutableListOf<TextView>()
+        fun select(index: Int) {
+            for ((i, tab) in tabs.withIndex()) {
+                pages.getChildAt(i).visibility = if (i == index) View.VISIBLE else View.GONE
+                tab.surface(if (i == index) 0xff593444 else 0x0016121b)
+                tab.setTextColor(if (i == index) 0xffffd9e2.toInt() else 0xffdbcbd6.toInt())
+            }
+        }
+        nav.addView(action("←   用户选择") { leaveSettings() }, LinearLayout.LayoutParams(-1,-2).apply { marginEnd = pad })
+        nav.addView(caption("root", 30).apply { setPadding(dp(18),pad,0,dp(18)) })
+        for ((i, title) in titles.withIndex()) {
+            val tab = action(title) { select(i) }.apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL }
+            tabs.add(tab)
+            nav.addView(tab, LinearLayout.LayoutParams(-1,-2).apply { marginEnd = pad; bottomMargin = dp(4) })
+        }
+        nav.addView(caption("Celestia-Estoile   0.22", 13, 0xffcbbac9).apply {
+            gravity = Gravity.BOTTOM
+            setPadding(dp(14),0,0,dp(6))
+        }, LinearLayout.LayoutParams(-1,0,1f))
+        fun open(page: Int) {
+            select(page)
+            settingsVisible = true
+            row.visibility = View.VISIBLE
+            row.requestFocus()
+        }
+        settings = row
+        val screen = lobby({
+            val slot = daily.getOrNull()
+            if (daily.isFailure || slot == null && !legacy) {
+                Toast.makeText(this,"日用桌面未就绪，请检查系统部署",Toast.LENGTH_LONG).show()
+                open(3)
+            } else launchDesktop(slot)
+        }, { open(0) }, listOf(
+            "分辨率" to { resolution.performClick(); Unit },
+            "文件共享" to { Sharing.show(this); Unit },
+            "剪贴板" to { open(1) },
+            "试笔" to { open(2) }
+        ))
+        row.visibility = View.GONE
+        row.isClickable = true
+        screen.addView(row)
+        setContentView(screen)
+        if (state == null) splash(screen)
+    }
+
+    private lateinit var settings: View
+    private var settingsVisible = false
+    private fun leaveSettings() {
+        settings.visibility = View.GONE
+        settingsVisible = false
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) immersive()
+    }
+
+    @Deprecated("Android 12 back dispatch")
+    override fun onBackPressed() {
+        if (settingsVisible) leaveSettings() else super.onBackPressed()
     }
 
     private inner class Ink(val report: (String) -> Unit) : View(this@MainActivity) {
         private val brush = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xff83dfcf.toInt()
+            color = 0xffffb3c1.toInt()
             strokeCap = Paint.Cap.ROUND
         }
         private var ink: Bitmap? = null
@@ -281,7 +356,7 @@ class MainActivity : Activity() {
         private var y = 0f
 
         init {
-            setBackgroundColor(0xff1e2c40.toInt())
+            setBackgroundColor(0xff16121b.toInt())
             contentDescription = "手写笔采样区，双指轻触清空"
         }
 

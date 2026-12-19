@@ -61,7 +61,21 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
     private val pool by lazy { intent.getBooleanExtra("pool", false) }
     private val dma by lazy { zink || pool || intent.getBooleanExtra("dma", false) }
     private val W by lazy { if (plasma) PlasmaProfile.width(this) else if (dma || kwin) 1280 else 1200 }
-    private val H get() = W * 5 / 8
+    private val H by lazy { if (plasma) PlasmaProfile.height(this, W) else W * 5 / 8 }
+    private lateinit var controls: LinearLayout
+    private var loading: View? = null
+
+    private fun toggleControls() {
+        controls.visibility = if (controls.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        syncCapture()
+        desktopView.requestFocus()
+    }
+
+    private fun revealDesktop() {
+        val cover = loading ?: return
+        loading = null
+        cover.animate().alpha(0f).setDuration(320).withEndAction { cover.visibility = View.GONE }.start()
+    }
     @Volatile internal var onFrame: ((Long, Long, Long, Int) -> Unit)? = null
     private val stream by lazy { plasma && !intent.getBooleanExtra("bitmapTest", false) }
     private val wakeLock = Any()
@@ -105,7 +119,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                 d.supportsSource(InputDevice.SOURCE_MOUSE_RELATIVE))
         }
         captureToggle?.visibility = if (mouse) View.VISIBLE else View.GONE
-        val want = mouse && captureEnabled && resumed && hasWindowFocus() && !isInMultiWindowMode
+        val want = mouse && captureEnabled && controls.visibility != View.VISIBLE && resumed && hasWindowFocus() && !isInMultiWindowMode
         val decor = window.decorView
         if (want != decor.hasPointerCapture()) {
             if (want) decor.requestPointerCapture() else decor.releasePointerCapture()
@@ -114,7 +128,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onPointerCaptureChanged(hasCapture: Boolean) {
         super.onPointerCaptureChanged(hasCapture)
-        captureToggle?.text = if (hasCapture) "释放鼠标" else "捕获鼠标"
+        captureToggle?.text = if (captureEnabled) "释放鼠标" else "捕获鼠标"
         relativeX = 0f
         relativeY = 0f
         updateButtons(0)
@@ -132,6 +146,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        if (plasma) immersive()
         // Intercept before ViewGroup forwards captured events to a focused child.
         val column = object : LinearLayout(this) {
             override fun dispatchCapturedPointerEvent(event: MotionEvent): Boolean =
@@ -144,6 +159,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         val view = SurfaceView(this).also { desktopView = it }
         val keyHeight = (254 * resources.displayMetrics.density).toInt()
         val toggle = Button(this).apply {
+            tag = "fallbackKeyboard"
             text = "键盘"
             setOnClickListener {
                 val keys = keyboard ?: return@setOnClickListener
@@ -155,7 +171,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                 text = if (keys.visibility == View.VISIBLE) "收起键盘" else "键盘"
             }
         }
-        column.addView(LinearLayout(this).apply {
+        controls = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(Button(context).apply { text = "返回"; setOnClickListener { finish() } })
             addView(status, LinearLayout.LayoutParams(0, -2, 1f))
@@ -171,8 +187,10 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
             if (plasma) addView(Button(context).apply {
                 text = "捕获鼠标"
                 captureToggle = this
+                text = if (captureEnabled) "释放鼠标" else "捕获鼠标"
                 setOnClickListener {
-                    captureEnabled = !window.decorView.hasPointerCapture()
+                    captureEnabled = !captureEnabled
+                    text = if (captureEnabled) "释放鼠标" else "捕获鼠标"
                     syncCapture()
                 }
             })
@@ -201,8 +219,25 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                     }
                 }
             })
-            if (plasma) addView(toggle)
-        })
+            if (plasma) {
+                addView(toggle)
+                addView(action("收起", true) { toggleControls() })
+                visibility = View.GONE
+                setPadding(dp(10),dp(8),dp(10),dp(8))
+                background = shape(0xfa241e2a, 28)
+                isClickable = true
+                for (i in 0 until childCount) {
+                    val item = getChildAt(i)
+                    if (item is Button) {
+                        item.surface(0xff413446)
+                        item.setTextColor(0xfff8ebf5.toInt())
+                        (item.layoutParams as LinearLayout.LayoutParams).marginEnd = dp(6)
+                    }
+                }
+                status.setPadding(dp(10),0,dp(10),0)
+            }
+        }
+        if (!plasma) column.addView(controls)
         if (kwin && !quick && !plasma) status.setOnLongClickListener { pen.replay(area); true }
         view.isFocusableInTouchMode = true
         view.holder.addCallback(this)
@@ -232,6 +267,22 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                 send(if (down) 7 else 8, 0, 0, code)
             }.apply { visibility = View.GONE }
             display.addView(keyboard, FrameLayout.LayoutParams(-1, keyHeight, Gravity.BOTTOM))
+            loading = FrameLayout(this).apply {
+                addView(wallpaper())
+                addView(caption("正在进入 Plasma…    ·    双击左上角打开工具条", 16).apply {
+                    gravity = Gravity.CENTER
+                    background = shape(0xe5261e30, 30)
+                    setPadding(dp(24),dp(14),dp(24),dp(14))
+                }, FrameLayout.LayoutParams(-2,-2,Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM).apply {
+                    bottomMargin = dp(56)
+                })
+                isClickable = true
+            }
+            display.addView(loading)
+            controls.tag = "desktopControls"
+            display.addView(controls, FrameLayout.LayoutParams(-1,-2,Gravity.TOP).apply {
+                setMargins(dp(16),dp(12),dp(16),0)
+            })
         }
         setContentView(column)
         if (plasma) {
@@ -243,7 +294,14 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                 WaylandBridge.exclusive { session() }
             } catch (error: Throwable) {
                 Log.e(TAG, "session failed", error)
-                runOnUiThread { status.text = "Wayland 启动失败 · ${error.message}" }
+                runOnUiThread {
+                    status.text = "Wayland 启动失败 · ${error.message}"
+                    if (plasma) {
+                        loading?.visibility = View.GONE
+                        controls.visibility = View.VISIBLE
+                        syncCapture()
+                    }
+                }
             }
         }
     }
@@ -264,7 +322,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
 
     @Deprecated("Android 12 back dispatch")
     override fun onBackPressed() {
-        if (plasma) finish() else super.onBackPressed()
+        if (plasma) toggleControls() else super.onBackPressed()
     }
 
     override fun finish() {
@@ -296,6 +354,11 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         val scale = min(width.toFloat() / W, available.toFloat() / H)
         val w = (W * scale).toInt()
         val h = (H * scale).toInt()
+        if (plasma && reserved == 0 && width - w <= 3 && height - h <= 3) {
+            area = Rect(0, 0, width, height)
+            refresh = true
+            return
+        }
         val x = (width - w) / 2
         val y = (available - h) / 2
         area = Rect(x, y, x + w, y + h)
@@ -343,6 +406,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && plasma) immersive()
         clipboard?.focus(hasFocus && resumed)
         syncCapture()
         if (!hasFocus) {
@@ -353,6 +417,8 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onPause() {
         resumed = false
+        cornerPending = false
+        desktopView.removeCallbacks(cornerTimeout)
         clipboard?.focus(false)
         if (plasma) getSystemService(InputManager::class.java).unregisterInputDeviceListener(mouseListener)
         syncCapture()
@@ -425,6 +491,52 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         return true
     }
 
+    // Defer only the first finger press in the corner. A drag or long press
+    // still reaches Plasma, while double tapping never clicks through a window.
+    private var outsideTap = 0L
+    private var cornerPending = false
+    private var cornerLifted = false
+    private var cornerX = 0
+    private var cornerY = 0
+    private var cornerId = -1
+    private val cornerTimeout = Runnable {
+        if (cornerPending && resumed) {
+            send(0, cornerX, cornerY)
+            if (cornerLifted) send(2, cornerX, cornerY) else finger = cornerId
+        }
+        cornerPending = false
+    }
+
+    private fun corner(e: MotionEvent, px: Int, py: Int, x: Int, y: Int): Boolean {
+        val inside = px < dp(42) && py < dp(42)
+        val action = e.actionMasked
+        if (action == MotionEvent.ACTION_DOWN && inside) {
+            desktopView.removeCallbacks(cornerTimeout)
+            if (cornerPending && cornerLifted) {
+                cornerPending = false
+                toggleControls()
+                return true
+            }
+            cornerPending = true
+            cornerLifted = false
+            cornerX = x
+            cornerY = y
+            cornerId = e.getPointerId(0)
+            desktopView.postDelayed(cornerTimeout, ViewConfiguration.getDoubleTapTimeout().toLong())
+            return true
+        }
+        if (!cornerPending) return false
+        if (action == MotionEvent.ACTION_CANCEL) cornerPending = false
+        if (action == MotionEvent.ACTION_UP && inside) {
+            cornerLifted = true
+            return true
+        }
+        if (action == MotionEvent.ACTION_MOVE && inside) return true
+        desktopView.removeCallbacks(cornerTimeout)
+        cornerTimeout.run()
+        return false
+    }
+
     private fun handle(e: MotionEvent): Boolean {
         if (area.isEmpty) return true
         val action = e.actionMasked
@@ -443,10 +555,21 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         if (i < 0) return true
         val px = e.getX(i).toInt()
         val py = e.getY(i).toInt()
-        if (!area.contains(px, py) && finger < 0 && buttons == 0) return true
+        if (!area.contains(px, py) && finger < 0 && buttons == 0) {
+            // The fallback keyboard letterboxes the guest, not the host menu.
+            if (plasma && e.getToolType(i) == MotionEvent.TOOL_TYPE_FINGER &&
+                action == MotionEvent.ACTION_DOWN && px < dp(42) && py < dp(42)) {
+                if (e.eventTime - outsideTap in 1..ViewConfiguration.getDoubleTapTimeout().toLong()) {
+                    outsideTap = 0
+                    toggleControls()
+                } else outsideTap = e.eventTime
+            }
+            return true
+        }
         val x = ((px-area.left)*W/area.width()).coerceIn(0, W-1)
         val y = ((py-area.top)*H/area.height()).coerceIn(0, H-1)
         if (e.getToolType(i) == MotionEvent.TOOL_TYPE_FINGER) {
+            if (plasma && corner(e, px, py, x, y)) return true
             val id = e.getPointerId(i)
             when (action) {
                 MotionEvent.ACTION_DOWN -> { finger = id; send(0, x, y) }
@@ -479,6 +602,10 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (plasma && event.keyCode == KeyEvent.KEYCODE_MOVE_HOME && hardware.menuChord(event)) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) toggleControls()
+            return true
+        }
         if (kwin) {
             if (traceMouse && event.keyCode in listOf(KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_META_LEFT, KeyEvent.KEYCODE_META_RIGHT))
                 Log.i(TAG, "control key=${event.keyCode} scan=${event.scanCode} source=${event.source} device=${event.deviceId} action=${event.action}")
@@ -508,8 +635,12 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
     private var pendingSlot: String? = null
     private var firstDesktopFrame = 0L
     private fun confirmDesktop(desktop: KWinSession) {
-        val slot = pendingSlot ?: return
         if (!desktop.shellRunning()) return
+        val slot = pendingSlot
+        if (slot == null) {
+            if (plasma && loading != null) runOnUiThread { revealDesktop() }
+            return
+        }
         val now = SystemClock.uptimeMillis()
         if (firstDesktopFrame == 0L) firstDesktopFrame = now
         if (now - firstDesktopFrame < 2500) return
@@ -526,7 +657,10 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                 else clipboard = DesktopClipboard(this, child).also { it.focus(resumed && hasWindowFocus()) }
             }
         }
-        runOnUiThread { status.text = "Plasma 6.8.4 · Sid · $slot · $W × $H" }
+        runOnUiThread {
+            status.text = "Plasma 6.8.4 · $W × $H"
+            revealDesktop()
+        }
     }
 
     private fun session() {

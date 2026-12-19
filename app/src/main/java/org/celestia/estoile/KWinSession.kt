@@ -28,6 +28,7 @@ internal class KWinSession(
         quick -> QuickImage.prepare(context)
         else -> File(context.cacheDir, "kwroot")
     }
+    private val height = if (plasma) PlasmaProfile.height(context, width) else width * 5 / 8
     private val fcitx = plasma && PlasmaProfile.managed(root) && File(root, "usr/bin/fcitx5").canExecute()
     private val clientName = when {
         plasma -> "plasmashell"
@@ -203,7 +204,7 @@ internal class KWinSession(
             if (plasma && name == "kwin_wayland") {
                 put("ESTOILE_INPUT_FILE", "/home/celestia/.config/${inputFile.name}")
                 put("ESTOILE_LOGICAL_WIDTH", ((width * 120 + previewScale / 2) / previewScale).toString())
-                put("ESTOILE_LOGICAL_HEIGHT", ((width * 75 + previewScale / 2) / previewScale).toString())
+                put("ESTOILE_LOGICAL_HEIGHT", ((height * 120 + previewScale / 2) / previewScale).toString())
                 val metrics = context.resources.displayMetrics
                 put("ESTOILE_MM_W", (metrics.widthPixels * 25.4 / metrics.xdpi).toString())
                 put("ESTOILE_MM_H", (metrics.heightPixels * 25.4 / metrics.ydpi).toString())
@@ -292,6 +293,12 @@ internal class KWinSession(
                 if (!proc.waitFor(5, TimeUnit.SECONDS)) proc.destroyForcibly()
             }.onFailure { android.util.Log.w("Estoile", "Dolphin places unavailable", it) }
         }
+        if (plasma && !File(root, "home/celestia/.config/.estoile-panel-v38").exists()) {
+            val script = context.assets.open("desktop-theme.py").bufferedReader().use { it.readText() }
+            val update = launch("python3", "-I", "-c", script, report = "desktop-theme")
+            if (!update.waitFor(5, TimeUnit.SECONDS)) update.destroyForcibly().waitFor()
+            if (update.exitValue() != 0) android.util.Log.w("Estoile", "Desktop theme migration failed")
+        }
         // NativeGuest skips MIME postinst triggers. Build the cache directly
         // in this private tree so KService can resolve desktop entries.
         if (plasma && !File(root, "usr/share/mime/mime.cache").isFile) {
@@ -321,7 +328,6 @@ internal class KWinSession(
         ParcelFileDescriptor.open(table, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
             val bridge = WaylandBridge
             try {
-                val height = width * 5 / 8
                 check(bridge.open("$run/wayland-0",width,height,fd.fd, if (plasma) Os.stat("/dev/kgsl-3d0").st_rdev else 0, previewScale) == 0)
                 val kwin = launch("kwin_wayland","--wayland-display","wayland-0","--socket","wayland-1",
                     "--width",width.toString(),"--height",height.toString(),"--no-lockscreen",
@@ -390,7 +396,7 @@ internal class KWinSession(
                     launch("kded6")
                 }
                 if (favorites == null) {
-                    favorites = launch("bash", "/usr/local/share/estoile/favorite.sh", report = "favorite")
+                    favorites = launch("bash", "/run/estoile/favorite.sh", report = "favorite")
                     return
                 }
                 if (favorites?.isAlive == true) return

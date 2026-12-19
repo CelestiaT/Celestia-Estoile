@@ -1,8 +1,8 @@
 # Celestia-Estoile
 
-面向 Snapdragon 888 / Adreno 660 的横屏 Linux 桌面。Android 应用私有目录中运行 Debian Sid ARM64 固定快照、KDE Plasma 6.8.4 和 Wayland，无需 Android root 或 proot。当前调试版 0.21.0-dev。详见 [移植计划](Celestia-Estoile-Plan.md) 和 [M4 迁移与回退](M4-Plan.md#14-m4f-日用桌面)。
+面向 Snapdragon 888 / Adreno 660 的横屏 Linux 桌面。Android 应用私有目录中运行 Debian Sid ARM64 固定快照、KDE Plasma 6.8.4 和 Wayland，无需 Android root 或 proot。当前调试版 0.22.0-dev。详见 [移植计划](Celestia-Estoile-Plan.md) 和 [M4 迁移与回退](M4-Plan.md#14-m4f-日用桌面)。
 
-已迁移设备选择「启动桌面 · Debian Sid · Plasma 6.8.4」。在 Ghostty 中使用 celestia 和 Zsh。APK 不含完整桌面镜像，单独安装 APK 不会自动迁移或部署系统。
+已迁移设备选择 **celestia** 进入全屏桌面，选择 **root** 打开配置与调试。用手指双击左上角唤出工具条，点「返回」结束桌面，点「收起」继续全屏。详见 [M3.8 全屏与主题](FULLSCREEN.md)。在 Ghostty 中使用 celestia 和 Zsh。APK 不含完整桌面镜像，单独安装 APK 不会自动迁移或部署系统。
 
 ```sh
 sudo apt update
@@ -16,7 +16,7 @@ sudo apt remove hello
 
 从 `estoile-apt 0.18.0+m4.6` 起，日用系统可在上游元数据过期后继续使用 [2026-12-18 的固定 Sid 快照](https://snapshot.debian.org/archive/debian/20261218T140000Z/)。仍需归档可访问、签名有效、内容匹配。**固定快照不提供后续安全补丁**，请按 [M4.1 维护说明](M4-Plan.md#15-m41-固定快照长期使用) 更新系统基线。
 
-「维护与开发测试」下的旧版 Plasma 6.8 和 Sid 副本仅供单次启动，各自保留独立文件，切回日用桌面不会合并改动。旧版桌面不支持 APT 维护。
+「root → 维护与调试」下的旧版 Plasma 6.8 和 Sid 副本仅供单次启动，各自保留独立文件，切回日用桌面不会合并改动。旧版桌面不支持 APT 维护。
 
 ## 双向文件共享
 
@@ -68,7 +68,7 @@ Android 端在应用私有目录 files/trixie/run/estoile 创建 wayland-0。Deb
 
 ## Turnip 连续呈现
 
-首页有两个波纹动画入口。两者都在 Debian 中使用 Turnip 和 Vulkan 绘制 1280 × 800 的全屏三角形，通过 xdg-shell 和 linux-dmabuf v3 提交三块交替使用的 RGBA8 图像。顶部显示当前呈现路径。按 Home 暂停，从应用图标返回恢复，点「返回」关闭会话。输入测试仍使用单独的准星窗口。
+维护与调试页有两个波纹动画入口。两者都在 Debian 中使用 Turnip 和 Vulkan 绘制 1280 × 800 的全屏三角形，通过 xdg-shell 和 linux-dmabuf v3 提交三块交替使用的 RGBA8 图像。顶部显示当前呈现路径。按 Home 暂停，从应用图标返回恢复，点「返回」关闭会话。输入测试仍使用单独的准星窗口。
 
 | 入口 | 分配和显示 | 何时允许重写 |
 |---|---|---|

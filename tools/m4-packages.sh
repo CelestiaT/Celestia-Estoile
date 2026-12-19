@@ -62,8 +62,7 @@ assets=app/src/main/assets/plasma
 install -Dm644 "$assets/session.conf" "$pkg/etc/estoile-session.conf"
 echo /etc/estoile-session.conf >"$pkg/DEBIAN/conffiles"
 share=usr/local/share/estoile
-install -Dm644 -t "$pkg/$share" desktop/Sky.qml "$assets"/{DesktopSky.qml,favorite.sh,layout.js}
-install -Dm644 "$assets/sky.desktop" "$pkg/usr/local/share/applications/org.celestia.Sky.desktop"
+install -Dm644 -t "$pkg/$share" "$assets"/{favorite.sh,layout.js}
 wall=$pkg/usr/share/wallpapers/Next/contents/images
 mkdir -p "$wall"
 ln -s 5120x2880.png "$wall/1280x800.png"

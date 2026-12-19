@@ -11,6 +11,12 @@ internal class HardwareKeyboard(private val send: (Int, Boolean) -> Unit) :
     var rightCtrlAsMeta = false
     private val held = linkedMapOf<Int, MutableSet<Int>>()
 
+    fun menuChord(event: KeyEvent): Boolean {
+        val keys = held[event.deviceId].orEmpty()
+        return (event.isCtrlPressed || 29 in keys || 97 in keys) &&
+            (event.isAltPressed || 56 in keys || 100 in keys)
+    }
+
     fun dispatch(event: KeyEvent): Boolean {
         if (event.action != ACTION_DOWN && event.action != ACTION_UP) return false
         if (!event.isFromSource(InputDevice.SOURCE_KEYBOARD) || event.isFromSource(InputDevice.SOURCE_GAMEPAD))

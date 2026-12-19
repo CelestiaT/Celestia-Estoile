@@ -11,6 +11,15 @@ internal object PlasmaProfile {
         context.getSharedPreferences("plasma", Context.MODE_PRIVATE).getInt("width", DEFAULT_WIDTH)
             .takeIf { it in widths } ?: DEFAULT_WIDTH
 
+    @Suppress("DEPRECATION")
+    fun height(context: Context, width: Int): Int {
+        val size = android.graphics.Point()
+        context.getSystemService(android.view.WindowManager::class.java).defaultDisplay.getRealSize(size)
+        val long = maxOf(size.x, size.y)
+        val short = minOf(size.x, size.y)
+        return ((width * short + long) / (2 * long)) * 2
+    }
+
     fun vulkan(context: Context): Boolean =
         context.getSharedPreferences("plasma", Context.MODE_PRIVATE).getBoolean("vulkan68", true)
 
@@ -57,13 +66,31 @@ internal object PlasmaProfile {
         services.listFiles()?.filter { it.name.endsWith(".service") && it.name !in sources.map(File::getName) }
             ?.forEach { it.delete() }
         for (service in sources) service.copyTo(File(services, service.name), overwrite = true)
-        if (!packaged) {
-            asset("session.conf", File(root, "etc/estoile-session.conf"))
-            asset("favorite.sh", File(root, "usr/local/share/estoile/favorite.sh"))
-            asset("Sky.qml", File(root, "usr/local/share/estoile/Sky.qml"))
-            asset("DesktopSky.qml", File(root, "usr/local/share/estoile/DesktopSky.qml"))
-            asset("sky.desktop", File(root, "usr/local/share/applications/org.celestia.Sky.desktop"))
+        if (!packaged) asset("session.conf", File(root, "etc/estoile-session.conf"))
+        asset("favorite.sh", File(root, "run/estoile/favorite.sh"))
+        fun resource(id: Int, target: File) {
+            if (target.exists()) return
+            target.parentFile!!.mkdirs()
+            val tmp = File.createTempFile("art", ".tmp", target.parentFile)
+            try {
+                context.resources.openRawResource(id).use { src -> tmp.outputStream().use { src.copyTo(it) } }
+                check(tmp.renameTo(target))
+            } finally { tmp.delete() }
         }
+        resource(R.drawable.interstellar, File(home, ".local/share/wallpapers/Estoile.jpg"))
+        resource(R.drawable.user_orbit, File(home, ".face.icon"))
+        // Mask the launcher owned by older protected estoile-plasma packages.
+        val sky = "applications/org.celestia.Sky.desktop"
+        if (File(root, "usr/local/share/$sky").exists()) {
+            val mask = File(home, ".local/share/$sky")
+            mask.parentFile!!.mkdirs()
+            if (!mask.exists()) mask.writeText("[Desktop Entry]\nType=Application\nName=Sky\nHidden=true\n")
+        }
+        val logo = File(home, ".config/fastfetch/estoile-fastfetch.txt")
+        if (!logo.exists()) asset("estoile-fastfetch.txt", logo)
+        val fetch = File(logo.parentFile, "config.jsonc")
+        if (!fetch.exists() && !File(logo.parentFile, "config.json").exists())
+            fetch.writeText("""{"logo":{"type":"file-raw","source":"/home/celestia/.config/fastfetch/estoile-fastfetch.txt"}}""")
         // KService and D-Bus must select the same Linux 5.4-compatible build.
         if (File(root, "usr/local/bin/ghostty").canExecute()) {
             val launcher = "applications/com.mitchellh.ghostty.desktop"
@@ -115,8 +142,7 @@ internal object PlasmaProfile {
             val local = File(home, ".local/share/$theme")
             File(root, "usr/share/$theme").copyRecursively(local, overwrite = true)
             val layout = File(local, "contents/layouts/org.kde.plasma.desktop-layout.js")
-            if (packaged) File(root, "usr/local/share/estoile/layout.js").copyTo(layout, overwrite = true)
-            else asset("layout.js", layout)
+            asset("layout.js", layout)
         }
     }
 }

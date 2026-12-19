@@ -38,6 +38,7 @@ class FrameTest : Instrumentation() {
             requireNotNull(daily)
             val main = startActivitySync(Intent(targetContext, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            SystemClock.sleep(1300)
             val monitor = addMonitor(WaylandActivity::class.java.name, null, false)
             runOnMainSync {
                 val button = main.window.decorView.findViewWithTag<View>("dailyDesktop")
@@ -50,7 +51,7 @@ class FrameTest : Instrumentation() {
             .putExtra("bitmapTest", bitmap)) as WaylandActivity
         val samples = ConcurrentLinkedQueue<LongArray>()
         val w = PlasmaProfile.width(targetContext)
-        val h = w * 5 / 8
+        val h = PlasmaProfile.height(targetContext, w)
         val path = (if (bitmap) "bitmap" else "texture") + (if (stress) "-full" else "")
         val dir = File(targetContext.cacheDir, "plasma68")
         val view = activity.desktopView

@@ -21,7 +21,9 @@ link_apps() {
     touch "$stamp"
 }
 seed() { link_apps LinkResourceToActivity "$@"; }
-seed v1 org.celestia.Sky
+if [ -f "$HOME/.config/.estoile-favorites-v1" ]; then
+    link_apps UnlinkResourceFromActivity sky-uri-v1 applications:org.celestia.Sky
+fi
 if [ -x /usr/bin/systemsettings ]; then
     # Earlier M3c builds added Firefox twice (preferred browser and explicit link).
     if [ -f "$HOME/.config/.estoile-favorites-v2" ]; then
