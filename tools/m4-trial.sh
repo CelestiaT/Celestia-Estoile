@@ -30,20 +30,11 @@ case ${2:-trixie} in
     *) exit 2 ;;
 esac
 lib=$tmp/usr/lib/aarch64-linux-gnu
-stdlib=$(find "${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib" -name 'kotlin-stdlib-2*.jar' -print -quit)
-reference=$lib
 if [[ ${2:-} == configured ]]; then
-    # NativeGuest already patches the two binaries when dpkg replaces them.
-    # Compare against an independent patch of the locked Debian originals.
-    reference=$tmp/tmp/reference
-    mkdir "$reference"
-    awk '$1=="libc6" {print $2 "  build/m4/debs/libc6.deb"}' desktop/m4-system.lock | sha256sum -c -
-    ar p build/m4/debs/libc6.deb data.tar.xz | tar -xJf - -C "$reference" --strip-components=4 \
-        ./usr/lib/aarch64-linux-gnu/{ld-linux-aarch64.so.1,libc.so.6}
-fi
-java -cp "app/build/intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes:$stdlib" tests/PatchTest.java "$reference/ld-linux-aarch64.so.1" "$reference/libc.so.6"
-if [[ ${2:-} == configured ]]; then
-    for file in ld-linux-aarch64.so.1 libc.so.6; do cmp "$reference/$file" "$lib/$file"; done
+    tools/m4-check-libc.sh "$tmp"
+else
+    stdlib=$(find "${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib" -name 'kotlin-stdlib-2*.jar' -print -quit)
+    java -cp "app/build/intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes:$stdlib" tests/PatchTest.java "$lib/ld-linux-aarch64.so.1" "$lib/libc.so.6"
 fi
 cp app/build/runtime/assets/libddnatv-hook.so "$tmp/usr/lib/"
 mkdir -p "$tmp"/{dev/shm,run,home/celestia}
@@ -64,7 +55,7 @@ chmod 755 "$tmp/usr/local/bin/sudo"
 device() { adb -s "$serial" shell -T "$@"; }
 device run-as "$app" mkdir -p files/m4
 device run-as "$app" mkdir "$work"
-tar --exclude=./tmp/reference --hard-dereference -C "$tmp" -czf - . | device "run-as $app sh -c 'cd $work && tar -xzf -'"
+tar --hard-dereference -C "$tmp" -czf - . | device "run-as $app sh -c 'cd $work && tar -xzf -'"
 tools/plasma-guest.sh "$serial" session-m4 <<'GUEST'
 cd /tmp
 set -ex

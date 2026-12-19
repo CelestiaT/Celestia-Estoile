@@ -227,3 +227,41 @@ tools/m4-sdk-trial.sh "$SERIAL" "$TRIAL"
 除了脚本参数，Node 还需要客体视角的 getcwd。真机 libuv 为子进程指定 /home/celestia/work 时，glibc 在内部执行目录切换，绕开已有 chdir 钩子。补充 posix_spawn_file_actions_addchdir_np 的绝对路径处理后，npm test 不再报 spawn sh ENOENT。保留相对路径以遵守多个文件操作的顺序。
 
 实际验证按阶段完成。调整脚本时中断了两次测试驱动，已在相同隔离副本继续运行，单独对比完整安装清单并执行最终开发用例。未从空目录重新串跑最终版全部脚本。未验证联网包索引、PyPI、crates.io、npm registry、原生扩展或 Windows 程序。已清理平板试验根及主机一次性解包目录，保留主机核心和缓存。完整 Plasma 的 dpkg 配置、兼容包和切换验收仍属 M4c 后续。
+
+## 10. M4c 完整桌面候选
+
+### 与 DroidDeck 的差异
+
+沿仓库内 DroidDeck 的 effe93d04 版本检查 tools/ubuntu 下的 setup.sh、build.sh、desktop-pack.py 和保护清单，结合第 3 节的启动链。沿用真实 ARM64 APT 事务、policy-rc.d 拒绝启动系统服务、dpkg-divert 保存上游工具和精确版本依赖。这里使用第 9 节的 Sid 核心与白名单 Plasma，构建时先校验锁定包，再经 QEMU 与 NativeGuest 执行维护脚本。NativeGuest 不执行 systemd-sysusers，参照旧桌面的安装流程先用 adduser 创建 messagebus 与 polkitd。celestia 的身份仍由运行时按 Android UID 提供。
+
+- estoile-runtime 负责 NativeGuest、主机名和 APT 策略，estoile-plasma 负责 Turnip、KGSL、手写笔、Wayland 测试程序和桌面资源。两者声明 Protected 和精确依赖。DroidDeck 的 Ubuntu pin、hold 清单不能直接用于 Sid，联网升级保护仍待验证。
+- estoile-tools 用 diversion 保留 Debian btop，提供适配版 btop、Yazi、Zsh 默认配置及 Linux 5.4 兼容 Ghostty。原 Ghostty 包单独登记。项目包使用本地 SHA-256 校验，尚无独立签名发布链。
+- 调试入口只接受已完成校验的独立候选目录。普通启动器继续使用原目录。候选只在空 HOME 初始化用户默认值，启动时不从 APK 覆盖 dpkg 管理的兼容库。旧系统的 usr 可作为增量来源，复制命中哈希的文件，不与新系统共享可写 inode。
+
+### 复现
+
+先按第 9 节准备 CORE，构建调试 APK 和桌面依赖。DESKTOP 和 PACKAGES 分别取下面两个构建命令首行的绝对路径。仅在退出日用会话且已安装匹配的调试 APK 后执行部署和仪器测试。每次部署要求全新的目录名。
+
+```sh
+tools/m4-desktop.sh "$CORE"
+tools/m4-packages.sh "$CORE"
+tools/m4-integrate.sh "$DESKTOP" "$PACKAGES"
+python3 tools/m4-deploy.py "$SERIAL" "$DESKTOP" --reuse "$DESKTOP/old.sha256"
+python3 tests/plasma.py "$SERIAL" --candidate "${DESKTOP##*/}"
+python3 tests/plasma.py "$SERIAL" --candidate "${DESKTOP##*/}" --scale
+python3 tests/plasma.py "$SERIAL" --candidate "${DESKTOP##*/}" --apps
+```
+
+### 审计及故障记录
+
+构建端 1,130 个发行版包和 4 个附加包版本全部匹配。dpkg --audit 为空，apt-get check 成功。核对 63,845 条包内 MD5，差异只有加载器与 libc.so.6，两者都与锁定的 Debian 原包独立打补丁后的内容逐字节相同。模拟删除 libkwin6 时，APT 因 estoile-plasma 的精确依赖拒绝求解。所有 1,134 个包目前都是手动安装，尚未区分顶层包和可自动回收的依赖。
+
+首次集成遇到 netbase 生成的 hosts 引发交互询问，消耗了验证脚本的标准输入。现按哈希移出未改动的默认文件，并将 apt-get 输入与验证脚本隔离。另一个问题是 DroidDeck 的 NativeGuest 在 exec.c 与 handoff.c 跳过 update-mime-database。改为在所有包安装后直接调用目标架构工具生成缓存。已在同一个候选目录重跑集成检查，尚待从空目录串行复跑。
+
+DBY2-W00 上增量包约 102 MiB。部署后 70,618 个普通文件通过 SHA-256，链接与权限没有做全量回读。以 session-candidate 模式读取 dpkg-query 的包名版本排序清单，其 SHA-256 与主机构建结果相同。普通用户 UID 10312，登录 shell 为 /usr/bin/zsh，apt-get -s check 通过。
+
+仪器测试需保持亮屏。首次运行中 Android 息屏，KWin 等待点为 __refrigerator，未能在测试时间内提交首帧。解锁后重试，Plasma Shell 确认 Vulkan 和 Turnip Adreno 660，两轮菜单与注销确认截图通过比较。78 帧中未检测到释放前缓冲区被修改。这里的 lateFrames 不衡量帧率或延迟。
+
+125% 缩放测试共 184 帧，33 个指针运动采样帧中固定背景区域变化为 0。应用测试的主机驱动收到 SIGTERM，设备端继续执行，已另行取回本轮截图核对。KWrite 打开 Python 文件，Dolphin 显示 HOME，Gwenview 打开图片，Ghostty 中输入 pwd 得到用户目录，Firefox 显示本地 HTML，Krita 显示启动页。Krita 有 ExecutableAllocator 权限警告，未验证绘画。后加的应用截图差异断言待下轮完整串跑。
+
+现阶段仍是独立候选。后续需在副本上验证 Ghostty 内 APT 事务、安装后的 MIME 与桌面索引刷新、签名及保护策略、用户数据迁移、切换和回滚。不要在原日用目录运行 apt install。

@@ -7,9 +7,34 @@ import tempfile
 import unittest
 
 verify = runpy.run_path("tools/m4-backup.py")["verify"]
+deploy = runpy.run_path("tools/m4-deploy.py")
 
 
 class Migration(unittest.TestCase):
+    def test_delta(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            root = work / "root"
+            (root / "usr/bin").mkdir(parents=True)
+            (root / "usr/bin/tool").write_bytes(b"tool")
+            (root / "bin").symlink_to(root / "usr/bin")
+            (root / "usr/bin/link").symlink_to("/usr/bin/tool")
+            (root / "tmp").mkdir()
+            (root / "tmp/session").touch()
+            seed = work / "seed"
+            seed.write_text(hashlib.sha256(b"tool").hexdigest() + "  usr/bin/tool\n")
+            deploy["pack"](work, seed)
+            self.assertEqual((work / "reuse").read_text(), "usr/bin/tool\n")
+            self.assertEqual((work / "files.sha256").read_text(), seed.read_text())
+            with tarfile.open(work / "delta.tar.gz") as archive:
+                self.assertNotIn("tmp/session", archive.getnames())
+                self.assertNotIn("usr/bin/tool", archive.getnames())
+                self.assertEqual(archive.getmember("bin").linkname, "usr/bin")
+                self.assertEqual(archive.getmember("usr/bin/link").linkname, "tool")
+            with self.assertRaises(ValueError):
+                deploy["link_target"](root, Path("bad"), "../escape")
+
     def test_restore(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "data.tar"

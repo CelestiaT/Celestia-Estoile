@@ -15,10 +15,12 @@ class PlasmaTest : Instrumentation() {
     private var apps = false
     private var graphics: String? = null
     private var painting = false
+    private var candidate: String? = null
     private var scaleTest = false
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
+        candidate = arguments?.getString("candidate")
         graphics = arguments?.getString("graphics")
         penTest = arguments?.getString("pen") == "yes"
         devices = arguments?.getString("devices")
@@ -48,10 +50,10 @@ class PlasmaTest : Instrumentation() {
         val h = w * 5 / 8
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) }
         if (devices == "yes" || penTest || painting) {
-            File(PlasmaProfile.root(targetContext), "home/celestia/.config/estoile-input-test.json").delete()
+            File(PlasmaProfile.root(targetContext, candidate), "home/celestia/.config/estoile-input-test.json").delete()
         }
         KWinSession(targetContext, false, true, w, if (scaleTest) 150 else 120, tracePen = penTest, isolatedInput = devices != null || penTest || painting,
-            gpuClients = (graphics?.let { it != "software" } ?: PlasmaProfile.vulkan(targetContext)), graphicsTest = graphics).use { session ->
+            gpuClients = (graphics?.let { it != "software" } ?: PlasmaProfile.vulkan(targetContext)), graphicsTest = graphics, candidate = candidate).use { session ->
             session.run { kwin, _ ->
                 if (graphics != null) WaylandBridge.auditFrames(true)
                 var frames = 0
@@ -252,7 +254,7 @@ class PlasmaTest : Instrumentation() {
                 capture("menu")
                 if (painting) {
                     tap(w - 120, 140)
-                    val tmp = File(PlasmaProfile.root(targetContext), "tmp")
+                    val tmp = File(PlasmaProfile.root(targetContext, candidate), "tmp")
                     val picture = File.createTempFile("estoile-paint-", ".png", tmp)
                     try {
                         picture.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -294,7 +296,7 @@ class PlasmaTest : Instrumentation() {
                 }
                 if (apps) {
                     tap(w - 120, 140)
-                    val tmp = File(PlasmaProfile.root(targetContext), "tmp")
+                    val tmp = File(PlasmaProfile.root(targetContext, candidate), "tmp")
                     val text = File.createTempFile("estoile-check-", ".py", tmp)
                     val picture = File.createTempFile("estoile-check-", ".png", tmp)
                     val html = File.createTempFile("estoile-check-", ".html", tmp)
@@ -332,7 +334,7 @@ class PlasmaTest : Instrumentation() {
                 }
                 check(WaylandBridge.bufferType() == 2)
                 tap(w - 120, 140)
-                val test = File(PlasmaProfile.root(targetContext), "tmp/Input.qml")
+                val test = File(PlasmaProfile.root(targetContext, candidate), "tmp/Input.qml")
                 test.writeText("""
                     import QtQuick
                     Window {

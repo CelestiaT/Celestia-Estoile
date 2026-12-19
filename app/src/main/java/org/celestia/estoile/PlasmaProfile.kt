@@ -17,18 +17,28 @@ internal object PlasmaProfile {
     fun previewScale(context: Context): Int =
         if (context.getSharedPreferences("plasma", Context.MODE_PRIVATE).getBoolean("large68", false)) 150 else 120
 
-    fun root(context: Context): File {
-        val root = File(context.filesDir, "m3/plasma68").canonicalFile
-        check(root == File(context.filesDir.canonicalFile, "m3/plasma68"))
-        check(File(root, ".ready").isFile && File(root, "usr/bin/plasmashell").canExecute()) {
-            "请先运行 tools/install-plasma68.sh 安装 Plasma 桌面"
+    fun managed(root: File) = File(root, "var/lib/dpkg/info/estoile-runtime.list").isFile
+
+    // Only the debug instrumentation passes a candidate ID. Never silently
+    // fall back to a different generation when a trial is incomplete.
+    fun root(context: Context, candidate: String? = null): File {
+        val path = if (candidate == null) "m3/plasma68" else {
+            require(candidate.matches(Regex("desktop[.][a-zA-Z0-9]{8}")))
+            "m4/$candidate"
         }
+        val root = File(context.filesDir.canonicalFile, path)
+        check(root == root.canonicalFile)
+        check(File(root, ".ready").isFile && File(root, "usr/bin/plasmashell").canExecute()) {
+            "Plasma 系统尚未准备好 ($path)"
+        }
+        if (candidate != null) check(managed(root)) { "候选系统缺少运行时包" }
         return root
     }
 
     fun prepare(context: Context, root: File) {
         GuestNameService.ensureStarted(root)
         val home = File(root, "home/celestia")
+        val packaged = managed(root)
         fun asset(source: String, dest: File) {
             dest.parentFile!!.mkdirs()
             val temp = File(dest.parentFile, ".${dest.name}.new")
@@ -47,21 +57,26 @@ internal object PlasmaProfile {
         services.listFiles()?.filter { it.name.endsWith(".service") && it.name !in sources.map(File::getName) }
             ?.forEach { it.delete() }
         for (service in sources) service.copyTo(File(services, service.name), overwrite = true)
-        asset("session.conf", File(root, "etc/estoile-session.conf"))
-        asset("favorite.sh", File(root, "usr/local/share/estoile/favorite.sh"))
-        asset("Sky.qml", File(root, "usr/local/share/estoile/Sky.qml"))
-        asset("DesktopSky.qml", File(root, "usr/local/share/estoile/DesktopSky.qml"))
-        asset("sky.desktop", File(root, "usr/local/share/applications/org.celestia.Sky.desktop"))
+        if (!packaged) {
+            asset("session.conf", File(root, "etc/estoile-session.conf"))
+            asset("favorite.sh", File(root, "usr/local/share/estoile/favorite.sh"))
+            asset("Sky.qml", File(root, "usr/local/share/estoile/Sky.qml"))
+            asset("DesktopSky.qml", File(root, "usr/local/share/estoile/DesktopSky.qml"))
+            asset("sky.desktop", File(root, "usr/local/share/applications/org.celestia.Sky.desktop"))
+        }
         // KService and D-Bus must select the same Linux 5.4-compatible build.
         if (File(root, "usr/local/bin/ghostty").canExecute()) {
             val launcher = "applications/com.mitchellh.ghostty.desktop"
-            File(root, "usr/local/share/$launcher").writeText(
+            if (!packaged) File(root, "usr/local/share/$launcher").writeText(
                 File(root, "usr/share/$launcher").readText()
                     .replace("Exec=ghostty", "Exec=/usr/local/bin/ghostty")
                     .replace("DBusActivatable=true", "DBusActivatable=false"))
             val service = File(services, "com.mitchellh.ghostty.service")
             if (service.isFile) service.writeText(service.readText()
                 .replace("Exec=ghostty", "Exec=/usr/local/bin/ghostty"))
+        }
+        if (packaged && !File(home, ".zshrc").exists()) {
+            File(root, "usr/local/share/estoile/zshrc").copyTo(File(home, ".zshrc"))
         }
         val config = File(home, ".config").apply { mkdirs() }
         fun initial(name: String, text: String) {
@@ -99,7 +114,9 @@ internal object PlasmaProfile {
             val theme = "plasma/look-and-feel/org.kde.breeze.desktop"
             val local = File(home, ".local/share/$theme")
             File(root, "usr/share/$theme").copyRecursively(local, overwrite = true)
-            asset("layout.js", File(local, "contents/layouts/org.kde.plasma.desktop-layout.js"))
+            val layout = File(local, "contents/layouts/org.kde.plasma.desktop-layout.js")
+            if (packaged) File(root, "usr/local/share/estoile/layout.js").copyTo(layout, overwrite = true)
+            else asset("layout.js", layout)
         }
     }
 }

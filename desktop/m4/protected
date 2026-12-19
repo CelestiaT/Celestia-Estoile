@@ -1,0 +1,8 @@
+libc6
+libc-bin
+apt
+dpkg
+bash
+dash
+ca-certificates
+debian-archive-keyring

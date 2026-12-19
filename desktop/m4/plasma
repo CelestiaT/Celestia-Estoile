@@ -1,0 +1,16 @@
+kwin-wayland
+kwin-common
+libkwin6
+plasma-workspace
+plasma-desktop
+plasma-keyboard
+libqt6core6t64
+libqt6gui6
+qt6-wayland
+libegl-mesa0
+libgl1-mesa-dri
+libvulkan1
+libwayland-client0
+libwayland-server0
+breeze-wallpaper
+dbus-daemon

@@ -20,10 +20,11 @@ internal class KWinSession(
     private val tracePen: Boolean = !plasma,
     isolatedInput: Boolean = false,
     private val gpuClients: Boolean = plasma && PlasmaProfile.vulkan(context),
-    private val graphicsTest: String? = null
+    private val graphicsTest: String? = null,
+    candidate: String? = null
 ) : AutoCloseable {
     private val root = when {
-        plasma -> PlasmaProfile.root(context)
+        plasma -> PlasmaProfile.root(context, candidate)
         quick -> QuickImage.prepare(context)
         else -> File(context.cacheDir, "kwroot")
     }
@@ -129,14 +130,16 @@ internal class KWinSession(
             QuickImage.unpack(root, context.assets.open("kwin.zip"))
             stamp.writeText(apk)
         }
-        val modules = if (plasma) listOf("kgsl68.so", "libestoile-pen68.so") else listOf("libestoile-pen.so")
-        for (name in modules) {
-            context.assets.open("wayland/$name").use { src -> File(lib, name).outputStream().use { src.copyTo(it) } }
-        }
-        if (!quick) {
-            val client = File(root, "usr/bin/estoile-target")
-            context.assets.open("wayland/target").use { src -> client.outputStream().use { src.copyTo(it) } }
-            check(client.setExecutable(true, true))
+        if (!plasma || !PlasmaProfile.managed(root)) {
+            val modules = if (plasma) listOf("kgsl68.so", "libestoile-pen68.so") else listOf("libestoile-pen.so")
+            for (name in modules) {
+                context.assets.open("wayland/$name").use { src -> File(lib, name).outputStream().use { src.copyTo(it) } }
+            }
+            if (!quick) {
+                val client = File(root, "usr/bin/estoile-target")
+                context.assets.open("wayland/target").use { src -> client.outputStream().use { src.copyTo(it) } }
+                check(client.setExecutable(true, true))
+            }
         }
         val id = File(root, "etc/machine-id")
         if (!id.exists() || id.length() < 32) id.writeText(UUID.randomUUID().toString().replace("-", "") + "\n")

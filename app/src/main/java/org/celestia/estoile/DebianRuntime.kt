@@ -54,18 +54,22 @@ object DebianRuntime {
     fun prepare(context: Context, admin: Boolean, desktopRoot: File? = null): Shell {
         val desktop = desktopRoot != null
         val root = desktopRoot ?: File(context.filesDir, "trixie")
-        if (!root.exists()) install(context, root)
+        if (!desktop && !root.exists()) install(context, root)
         val home = File(if (desktop) root else context.filesDir, "home/celestia").apply { mkdirs() }
         val shm = File(root, "dev/shm").apply { mkdirs() }
         File(root, "home/celestia").mkdirs()
         val hook = File(root, "usr/lib/libddnatv-hook.so")
-        val staged = File(hook.parentFile, ".hook.new")
-        context.assets.open(hook.name).use { input -> staged.outputStream().use { input.copyTo(it) } }
-        check(staged.renameTo(hook))
         val ld = File(root, "$LIB/ld-linux-aarch64.so.1")
-        for (file in listOf(ld, File(root,"$LIB/libc.so.6"))) {
-            check(file.canonicalFile.startsWith(root.canonicalFile))
-            ElfSeccompPatch.patchFile(file)
+        if (desktop && PlasmaProfile.managed(root)) {
+            check(hook.isFile && ld.isFile && File(root, "$LIB/libc.so.6").isFile)
+        } else {
+            val staged = File(hook.parentFile, ".hook.new")
+            context.assets.open(hook.name).use { input -> staged.outputStream().use { input.copyTo(it) } }
+            check(staged.renameTo(hook))
+            for (file in listOf(ld, File(root,"$LIB/libc.so.6"))) {
+                check(file.canonicalFile.startsWith(root.canonicalFile))
+                ElfSeccompPatch.patchFile(file)
+            }
         }
         if (!desktop) GuestNameService.ensureStarted(root)
         val exec = File(context.applicationInfo.nativeLibraryDir, "libddexec.so")

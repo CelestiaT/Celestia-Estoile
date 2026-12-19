@@ -1,5 +1,9 @@
 # Sourced by isolated ARM64 host tests. Requires tmp, root, lib and qemu.
-cp app/build/runtime/assets/libddnatv-hook.so "$root/usr/lib/"
+if [[ -f $root/var/lib/dpkg/info/estoile-runtime.list ]]; then
+    cmp app/build/runtime/assets/libddnatv-hook.so "$root/usr/lib/libddnatv-hook.so"
+else
+    cp app/build/runtime/assets/libddnatv-hook.so "$root/usr/lib/"
+fi
 execfile=$PWD/app/build/runtime/jniLibs/arm64-v8a/libddexec.so
 gcc -static -nostdlib -DQEMU_PATH="\"$qemu\"" -DLOADER_PATH="\"$execfile\"" tests/relay.S -o "$tmp/relay"
 guest() {

@@ -9,7 +9,7 @@ execfile=${execfile#package:}
 work=files/m3/plasma68
 case ${2:?mode required} in
     stage68|stage-m4|stage-terminal) user='HOME=/root USER=root DEBIAN_FRONTEND=noninteractive' ;;
-    session68|session-m4|session-m4-pty|session-terminal) user='DDNATV_USER=app HOME=/home/celestia USER=celestia LD_LIBRARY_PATH=/usr/lib/aarch64-linux-gnu/libproxy:/usr/lib/aarch64-linux-gnu/pulseaudio XDG_RUNTIME_DIR=/run/estoile WAYLAND_DISPLAY=wayland-1 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/estoile/bus' ;;
+    session68|session-m4|session-m4-pty|session-terminal|session-candidate) user='DDNATV_USER=app HOME=/home/celestia USER=celestia LD_LIBRARY_PATH=/usr/lib/aarch64-linux-gnu/libproxy:/usr/lib/aarch64-linux-gnu/pulseaudio XDG_RUNTIME_DIR=/run/estoile WAYLAND_DISPLAY=wayland-1 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/estoile/bus' ;;
     *) exit 2 ;;
 esac
 if [[ $2 == *-m4 || $2 == session-m4-pty ]]; then
@@ -17,6 +17,11 @@ if [[ $2 == *-m4 || $2 == session-m4-pty ]]; then
     work=files/m4/$M4_TRIAL
 fi
 if [[ ${2:-} == *-terminal ]]; then work=files/trixie; fi
+if [[ $2 == session-candidate ]]; then
+    [[ ${M4_CANDIDATE:-} =~ ^desktop[.][a-zA-Z0-9]{8}$ ]] || exit 2
+    work=files/m4/$M4_CANDIDATE
+    adb -s "$serial" shell -nT run-as "$app" test -f "$work/.ready"
+fi
 if [[ ${2:-} == session* ]] && adb -s "$serial" shell -nT run-as "$app" test -x "$work/usr/bin/zsh"; then
     user+=" SHELL=/usr/bin/zsh"
 fi
