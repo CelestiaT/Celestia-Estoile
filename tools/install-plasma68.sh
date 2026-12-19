@@ -13,25 +13,7 @@ check_space=$(device run-as "$app" df -k . | awk 'NR==2 {print $4}')
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 awk '{print $2 "  build/k68/debs/" $1 ".deb"}' desktop/plasma68.lock | sha256sum --quiet -c -
-python3 - "$tmp" <<'PY'
-import sys
-from pathlib import Path
-from zipfile import ZipFile
-root=Path(sys.argv[1])
-with ZipFile('app/build/base/debian.zip') as z:
-    for name in z.namelist():
-        if name == 'links.tsv': continue
-        if name.endswith('/'):
-            (root/name).mkdir(parents=True,exist_ok=True)
-            continue
-        path=root/name[2:]
-        path.parent.mkdir(parents=True,exist_ok=True)
-        path.write_bytes(z.read(name))
-        if name.startswith('x/'): path.chmod(0o755)
-    for line in z.read('links.tsv').decode().splitlines():
-        path,target=line.split('\t')
-        (root/path).symlink_to(target)
-PY
+python3 tools/unpack-base.py "$tmp"
 while read -r name _; do
     ar p "build/k68/debs/$name.deb" data.tar.xz | tar --no-same-owner --no-overwrite-dir -xJf - -C "$tmp"
 done <desktop/plasma68.lock

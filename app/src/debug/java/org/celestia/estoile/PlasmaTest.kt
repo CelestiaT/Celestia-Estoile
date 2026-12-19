@@ -10,7 +10,6 @@ import java.io.File
 /** Exercise the real Wayland bridge without depending on an Android display.
  * Only the app's own KWin framebuffer is captured. */
 class PlasmaTest : Instrumentation() {
-    private var preview = false
     private var penTest = false
     private var devices: String? = null
     private var apps = false
@@ -20,11 +19,10 @@ class PlasmaTest : Instrumentation() {
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
-        preview = arguments?.getString("preview") == "68"
-        if (preview) graphics = arguments?.getString("graphics")
-        penTest = preview && arguments?.getString("pen") == "yes"
-        if (preview) devices = arguments?.getString("devices")
-        painting = preview && arguments?.getString("apps") == "krita"
+        graphics = arguments?.getString("graphics")
+        penTest = arguments?.getString("pen") == "yes"
+        devices = arguments?.getString("devices")
+        painting = arguments?.getString("apps") == "krita"
         apps = arguments?.getString("apps") == "yes"
         scaleTest = arguments?.getString("scale") == "yes"
         require(graphics in listOf(null, "opengl", "software", "vulkan"))
@@ -32,7 +30,7 @@ class PlasmaTest : Instrumentation() {
     }
 
     override fun onStart() {
-        if (preview) startActivitySync(android.content.Intent(targetContext, MainActivity::class.java)
+        startActivitySync(android.content.Intent(targetContext, MainActivity::class.java)
             .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
         val result = Bundle()
         try {
@@ -45,15 +43,15 @@ class PlasmaTest : Instrumentation() {
     }
 
     private fun exercise(result: Bundle) {
-        val dir = File(targetContext.cacheDir, if (preview) "plasma68" else "plasma").apply { mkdirs() }
+        val dir = File(targetContext.cacheDir, "plasma68").apply { mkdirs() }
         val w = PlasmaProfile.DEFAULT_WIDTH
         val h = w * 5 / 8
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) }
         if (devices == "yes" || penTest || painting) {
-            File(PlasmaProfile.root(targetContext, true), "home/celestia/.config/estoile-input-test.json").delete()
+            File(PlasmaProfile.root(targetContext), "home/celestia/.config/estoile-input-test.json").delete()
         }
-        KWinSession(targetContext, false, true, w, preview, if (preview && scaleTest) 150 else 120, tracePen = penTest, isolatedInput = devices != null || penTest || painting,
-            gpuClients = preview && (graphics?.let { it != "software" } ?: PlasmaProfile.vulkan(targetContext)), graphicsTest = graphics).use { session ->
+        KWinSession(targetContext, false, true, w, if (scaleTest) 150 else 120, tracePen = penTest, isolatedInput = devices != null || penTest || painting,
+            gpuClients = (graphics?.let { it != "software" } ?: PlasmaProfile.vulkan(targetContext)), graphicsTest = graphics).use { session ->
             session.run { kwin, _ ->
                 if (graphics != null) WaylandBridge.auditFrames(true)
                 var frames = 0
@@ -209,73 +207,52 @@ class PlasmaTest : Instrumentation() {
                     return@run
                 }
                 if (scaleTest) {
-                    fun apply(value: Float) {
-                        val change = session.launch("kscreen-doctor", "output.WL-0.scale.$value")
-                        pump(3000)
-                        check(!change.isAlive && change.exitValue() == 0)
-                        check(kotlin.math.abs(session.scale - value) < 0.001f) {
-                            "Expected $value, read ${session.scale}"
-                        }
+                    check(session.scale == 1.25f) { "Actual scale ${session.scale}" }
+                    capture("scaled")
+                    bitmap.getPixels(strip, 0, 1600, 120, 120, 1600, 80)
+                    baseline = strip.copyOf()
+                    // Cross a clean wallpaper with the software cursor, then park it
+                    // outside the comparison area. Old positions must be repainted.
+                    for (i in 0..30) {
+                        session.input(4, 450 + i * 32, 370 + i * 10, 0, SystemClock.uptimeMillis().toInt())
+                        pump(60)
                     }
-                    val original = session.scale
-                    try {
-                        if (preview) check(original == 1.25f) { "Actual scale $original" }
-                        else apply(if (original == 1.25f) 1.1f else 1.25f)
-                        capture("scaled")
-                        if (preview) {
-                            bitmap.getPixels(strip, 0, 1600, 120, 120, 1600, 80)
-                            baseline = strip.copyOf()
-                        }
-                        // Cross a clean wallpaper with the software cursor, then park it
-                        // outside the comparison area. Old positions must be repainted.
-                        for (i in 0..30) {
-                            session.input(4, 450 + i * 32, 370 + i * 10, 0, SystemClock.uptimeMillis().toInt())
-                            pump(60)
-                        }
-                        session.input(4, 1700, 940, 0, SystemClock.uptimeMillis().toInt())
-                        pump(600)
-                        baseline = null
-                        result.putInt("motionFrames", sampled)
-                        result.putInt("backgroundChanges", changed)
-                        capture("cursor")
+                    session.input(4, 1700, 940, 0, SystemClock.uptimeMillis().toInt())
+                    pump(600)
+                    baseline = null
+                    result.putInt("motionFrames", sampled)
+                    result.putInt("backgroundChanges", changed)
+                    capture("cursor")
 
-                        tap(40, h - 35)
-                        capture("scaled-menu")
-                        tap(40, h - 35)
-                        val settings = session.launch("systemsettings")
-                        pump(3800)
-                        check(settings.isAlive)
-                        capture("list-top")
-                        fun touch(kind: Int, y: Int) {
-                            session.input(kind, 610, y, 0, SystemClock.uptimeMillis().toInt())
-                            pump(35)
-                        }
-                        val startY = if (preview) 675 else 790
-                        touch(0, startY)
-                        for (i in 1..25) touch(1, startY - i * 14)
-                        touch(2, startY - 350)
-                        pump(1700)
-                        capture("list-end")
-                        settings.destroy()
-                        pump(900)
-                    } finally {
-                        if (!preview) apply(original)
+                    tap(40, h - 35)
+                    capture("scaled-menu")
+                    tap(40, h - 35)
+                    val settings = session.launch("systemsettings")
+                    pump(3800)
+                    check(settings.isAlive)
+                    capture("list-top")
+                    fun touch(kind: Int, y: Int) {
+                        session.input(kind, 610, y, 0, SystemClock.uptimeMillis().toInt())
+                        pump(35)
                     }
-                    if (preview) {
-                        check(sampled > 5 && changed == 0)
-                        result.putInt("frames", frames)
-                        return@run
-                    }
-                    result.putFloat("restored", session.scale)
+                    val startY = 675
+                    touch(0, startY)
+                    for (i in 1..25) touch(1, startY - i * 14)
+                    touch(2, startY - 350)
+                    pump(1700)
+                    capture("list-end")
+                    settings.destroy()
+                    pump(900)
+                    check(sampled > 5 && changed == 0)
+                    result.putInt("frames", frames)
+                    return@run
                 }
-                val scale = session.scale
-                fun px(logical: Int) = (logical * scale).toInt()
                 capture("desktop")
                 tap(40, h - 35)
                 capture("menu")
                 if (painting) {
                     tap(w - 120, 140)
-                    val tmp = File(PlasmaProfile.root(targetContext, true), "tmp")
+                    val tmp = File(PlasmaProfile.root(targetContext), "tmp")
                     val picture = File.createTempFile("estoile-paint-", ".png", tmp)
                     try {
                         picture.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -315,9 +292,9 @@ class PlasmaTest : Instrumentation() {
                     }
                     return@run
                 }
-                if (preview && apps) {
+                if (apps) {
                     tap(w - 120, 140)
-                    val tmp = File(PlasmaProfile.root(targetContext, true), "tmp")
+                    val tmp = File(PlasmaProfile.root(targetContext), "tmp")
                     val text = File.createTempFile("estoile-check-", ".py", tmp)
                     val picture = File.createTempFile("estoile-check-", ".png", tmp)
                     val html = File.createTempFile("estoile-check-", ".html", tmp)
@@ -353,92 +330,38 @@ class PlasmaTest : Instrumentation() {
                     result.putInt("frames", frames)
                     return@run
                 }
-                if (preview) {
-                    check(WaylandBridge.bufferType() == 2)
-                    tap(w - 120, 140)
-                    val test = File(PlasmaProfile.root(targetContext, true), "tmp/Input.qml")
-                    test.writeText("""
-                        import QtQuick
-                        Window {
-                            visible: true
-                            visibility: Window.FullScreen
-                            color: "#305080"
-                            TextInput {
-                                anchors.fill: parent
-                                font.pixelSize: 48
-                                color: "white"
-                                onTextChanged: console.log("typed", text.length)
-                            }
+                check(WaylandBridge.bufferType() == 2)
+                tap(w - 120, 140)
+                val test = File(PlasmaProfile.root(targetContext), "tmp/Input.qml")
+                test.writeText("""
+                    import QtQuick
+                    Window {
+                        visible: true
+                        visibility: Window.FullScreen
+                        color: "#305080"
+                        TextInput {
+                            anchors.fill: parent
+                            font.pixelSize: 48
+                            color: "white"
+                            onTextChanged: console.log("typed", text.length)
                         }
-                    """.trimIndent())
-                    val input = session.launch("qml6", "/tmp/Input.qml")
-                    pump(2400)
-                    check(input.isAlive)
-                    tap(w / 2, 225)
-                    pump(5200)
-                    capture("keyboard")
-                    session.launch("dbus-send", "--session", "--print-reply","--dest=org.kde.KWin",
-                        "/VirtualKeyboard","org.freedesktop.DBus.Properties.GetAll",
-                        "string:org.kde.kwin.VirtualKeyboard", report = "keyboard")
-                    tap(100, 830)
-                    tap(290, 830)
-                    capture("typed")
-                    input.destroy()
-                    test.delete()
-                    check("typed " in File(dir, "qml6.log").readText()) { "Plasma Keyboard did not type" }
-                    result.putInt("frames", frames)
-                    return@run
-                }
-                tap(px(120), h - px(475))
-                capture("apps")
-                tap(40, h - 35)
-                tap(px(106), h - 35)
-                pump(2000)
-                capture("sky")
-                tap(px(213), px(655))
-                capture("day")
-                tap(w - px(93), px(55))
-                capture("returned")
-                val log = File(dir, "plasmashell.log").readText()
-                check("Estoile ready wayland" in log && "Estoile scene day" in log) { "Sky interaction failed" }
-                if (apps) {
-                    val sample = File.createTempFile("estoile-check-", ".py",
-                        File(PlasmaProfile.root(targetContext), "tmp"))
-                    sample.writeText("print('星光')\n")
-                    try {
-                        session.launch("kioclient", "exec", "/tmp/${sample.name}")
-                        pump(4500)
-                        capture("editor")
-                        for (name in listOf("dolphin", "systemsettings", "firefox-esr")) {
-                            if (name == "firefox-esr") {
-                                session.launch(name, "--no-remote", "--private-window", "https://example.org/")
-                            } else session.launch(name)
-                            pump(if (name == "firefox-esr") 14500 else 4500)
-                            capture(name)
-                        }
-                        fun type(vararg keys: Int) {
-                            for (code in keys) for (kind in 7..8) {
-                                session.input(kind, 0, 0, code, SystemClock.uptimeMillis().toInt())
-                                pump(70)
-                            }
-                        }
-                        tap(40, h - 35)
-                        type(34, 35, 24, 31, 20, 20, 21) // ghostty
-                        pump(1200)
-                        type(28)
-                        pump(4500)
-                        type(25, 17, 32, 28) // pwd, Enter
-                        pump(1000)
-                        capture("ghostty")
-                        val running = session.sessionNames()
-                        check("com.mitchellh.ghostty" in running) { "Ghostty did not stay open" }
-                        result.putString("services", running.lineSequence()
-                            .filter { "kwrite" in it || "dolphin" in it || "systemsettings" in it }
-                            .joinToString())
-                    } finally {
-                        sample.delete()
                     }
-                }
+                """.trimIndent())
+                val input = session.launch("qml6", "/tmp/Input.qml")
+                pump(2400)
+                check(input.isAlive)
+                tap(w / 2, 225)
+                pump(5200)
+                capture("keyboard")
+                session.launch("dbus-send", "--session", "--print-reply","--dest=org.kde.KWin",
+                    "/VirtualKeyboard","org.freedesktop.DBus.Properties.GetAll",
+                    "string:org.kde.kwin.VirtualKeyboard", report = "keyboard")
+                tap(100, 830)
+                tap(290, 830)
+                capture("typed")
+                input.destroy()
+                test.delete()
+                check("typed " in File(dir, "qml6.log").readText()) { "Plasma Keyboard did not type" }
                 result.putInt("frames", frames)
             }
         }

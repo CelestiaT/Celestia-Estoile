@@ -9,8 +9,8 @@ android {
         applicationId = "org.celestia.estoile"
         minSdk = 28
         targetSdk = 36
-        versionCode = 22
-        versionName = "0.16.0-dev"
+        versionCode = 23
+        versionName = "0.17.0-dev"
         ndk { abiFilters += "arm64-v8a" }
     }
     packaging.jniLibs {
@@ -71,7 +71,7 @@ tasks.named("preBuild") { dependsOn(prepareGpu) }
 val prepareKWin by tasks.registering(Exec::class) {
     dependsOn(prepareGpu, prepareBase)
     workingDir(rootDir)
-    inputs.files(rootProject.fileTree("desktop"), rootProject.file("tools/kwin.py"),
+    inputs.files(rootProject.fileTree("desktop") { exclude("plasma*.lock", "apps68.lock", "m4-*") }, rootProject.file("tools/kwin.py"),
         rootProject.file("tools/prepare-kwin.sh"), layout.buildDirectory.dir("base"),
         layout.buildDirectory.dir("graphics"))
     outputs.dir(layout.buildDirectory.dir("desktop"))

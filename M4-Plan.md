@@ -1,6 +1,6 @@
 # M4 · 统一 Linux 系统与软件包管理
 
-2026-12-19，基于 Celestia-Estoile `56c2c93`、DroidDeck `effe93d04`，交叉检查相邻工作树 `d7898360e`。本文是实施前方案。只读盘点已完成，安装、迁移、清理均未执行。
+2026-12-19，基于 Celestia-Estoile `56c2c93`、DroidDeck `effe93d04`，交叉检查相邻工作树 `d7898360e`。第 1 至 7 节为实施方案。[第 8 节](#8-m4a-与-m4b-首轮结果)记录实际进度。
 
 ## 1. 已确定的目标
 
@@ -125,3 +125,52 @@ Android 应用
 回归必须覆盖 100% 与 125% 缩放、菜单和注销页、DMA-BUF 交接后像素变化、Surface 重建、Qt Vulkan 与软件回退、Plasma Keyboard、触屏、M-Pencil、外接鼠标捕获和键盘。沿用 [渲染复测](RENDERING.md) 和 [终端工具实测](tests/apps68.sh)，检查 KWrite、Dolphin、Gwenview、Ghostty、Firefox、Krita、mpv 真实窗口与文件读写。外接 Super 暂缓。建议再跑 10 次冷启动、20 次后台切换及 30 分钟持续操作。自动化通过与用户实测分开记录。
 
 **下一轮首个交付**为旧系统只读清单与可恢复导出原型、6.3 依赖清退清单、候选仓库可用性报告和丢弃根内的 APT 实验。正式替换 6.8 系统与清理真实用户文件均在后续独立步骤。
+
+## 8. M4a 与 M4b 首轮结果
+
+2026-12-19，DBY2-W00，调试版 0.17.0-dev。日用系统继续使用原来的 Plasma 6.8.4 文件树。**尚未开放日用桌面的 APT 写操作。**
+
+### 6.3 清退范围
+
+- MainActivity 只列出已配置的 6.8，WaylandActivity 和 KWinSession 按 plasma 选择 6.8 路径，忽略旧版 preview68 参数。PlasmaProfile 检查真实路径、就绪标志和 plasmashell。单窗口 KWin、Qt Quick 和独立终端仍是开发诊断入口。
+- 移除 6.3 桌面的安装、升级、单独 Ghostty 部署及 Zsh 分支。保留 `desktop/plasma.lock` 和 `tools/desktop-check.sh` 的离线基线测试。旧版完整安装事务可在 Git `89e7a8b:tools/install-plasma.sh` 查阅。KWin 诊断仍需要旧版 KWin 库和笔插件，6.8 使用独立插件。共用 Sky、会话配置和布局继续打包。
+- 在平板已有数据上覆盖安装。主机离线构建、签名、镜像、QEMU 测试通过。真机 100% Vulkan 两轮菜单及注销确认页共采集 73 帧，lateFrames 为 0。125% 共采集 184 帧，32 帧运动采样中背景变化为 0。帧数不代表 FPS。真实 WaylandActivity 路径采集 346 帧，Android PixelCopy 在操作后和恢复后的对比区域均为 0 个变化像素。全新设备仅安装 6.8 的验证仍待执行。
+
+### 迁移导出
+
+退出所有会话后，在仓库根目录执行以下命令。脚本面向当前三套目录俱全的旧设备。调用者负责确保导出期间不启动会话。备份为明文，含浏览器等私密资料，目录权限 0700，不要上传。长期保留需单独保存，清理 build 会删除它。
+
+```sh
+python3 tools/m4-backup.py "$SERIAL"
+python3 tools/m4-backup.py --verify "$EXPORT_DIR"
+```
+
+将第二行的 EXPORT_DIR 设为第一行输出的目录。三个来源分开保存 HOME、/root、/opt、/usr/local、/etc、dpkg 记录和 APT 状态，排除索引缓存。保留归档权限、时间和链接，试恢复在私有临时目录写入普通文件、检查 SHA-256，最后创建链接，避免跟随客体的绝对链接。重新核验比较归档摘要与清单。此操作未恢复系统所有权、执行配置脚本或合并 HOME。迁移到新前缀还要处理 NativeGuest 的绝对链接。
+
+| 来源 | 归档条目 | dpkg 已安装 | 根据 extended_states 推算的手动包 |
+|---|---:|---:|---:|
+| 6.8 | 3820 | 78 | 0 |
+| 6.3 | 5051 | 885 | 807 |
+| 独立终端 | 626 | 84 | 6 |
+
+三个归档均已再次试恢复通过。6.8 手动包统计不含直接展开的桌面和应用。6.3 的手动包包含项目预装，不能全部按用户请求重放。尚未完成 /etc 等目录与发行基线的逐文件差异归属。原始目录全部保留。
+
+### 仓库、兼容性与复现
+
+固定 12 月 18 日签名索引，Sid 和 Experimental 的 Valid-Until 为 12 月 25 日 08:09:25 UTC。保留 build/debian 和 build/k68 下与 [摘要](desktop/m4.sha256) 一致的历史索引以及 build/m4/debs 包缓存。下面的求解只用于复核离线候选，不延长在线仓库的有效期。缺失历史索引时不能靠滚动镜像保证重现。
+
+```sh
+export QEMU_AARCH64="$PWD/build/usr/bin/qemu-aarch64"
+tools/desktop-check.sh m4
+tools/prepare-plasma.sh m4
+python3 tools/m4-compare.py
+python3 tests/m4.py
+tools/m4-trial.sh "$SERIAL" trixie
+tools/m4-trial.sh "$SERIAL" sid
+```
+
+- 在临时根用 Debian 13 APT 从空 status 解析 Sid 的 Essential、required 和桌面种子。Experimental 仅允许 [87 个包](desktop/m4-experimental.txt)，其中 86 个是 6.8.4，另一个是 plasma-version。两次求解得到相同的 [1130 包清单](desktop/m4-system.lock)，1043 个来自 Sid。全部包已按签名索引核验，复用 1057 个旧缓存，补齐 73 个。下载总量 743.5 MiB，Installed-Size 合计 2913.2 MiB。Ghostty、项目补丁和额外工具另计。
+- 与 trixie 对比，106 个包名缺失，1009 个版本不同。按 Experimental 和 qt6-、kf6- 源包名前缀估算，337 个相关二进制包涉及 109 个源包。详见生成的 build/m4/comparison.tsv。该统计用于评估复核范围，尚未解析源码 Build-Depends。Qt Core 6.8.2 → 6.11.2，KCoreAddons 6.13 → 6.32，glibc 2.41 → 2.44。建议继续隔离构建 Sid，切换发行基础前单独确认。
+- 独立临时根使用真实 Android 应用 UID 和 NativeGuest，按 DroidDeck 的 DDNATV_BECOME 路径为单条命令模拟 root。普通身份 10312 → 子进程 0 → 10312。两套根均通过 ADB PTY 和 apt-get check。Debian 13 完整底包成功安装、运行、查询归属和卸载本地 tree 2.3.2，dpkg --audit 为空。tree 来自当前 6.8 缓存，复现前需准备 build/k68/debs/tree.deb。
+- [Sid 核心](desktop/m4-core.lock) 解包 83 个包用于 ABI 验证，未伪造已安装记录。Android 拒绝恢复 Perl 硬链接，部署复用 6.8 的 hard-dereference。APT 默认切换下载组失败，复用与 DroidDeck 同样指定模拟 root 的 90estoile。真机 APT 3.3.9、dpkg 1.23.12 可运行。测试包的 postinst 故意失败，确认 half-configured，随后 dpkg --configure -a、运行、purge 和空审计全部通过。每次试验产生独立的 files/m4/trial-*，本轮试验目录已清理。
+- Sid 空审计仅覆盖测试包。下一步仍需真实配置基础包和桌面包，处理服务账号、链接、触发器及运行库补丁，测试签名更新、实际强停恢复与 Ghostty 内安装。不能据此批准整系统升级。M4f 前不删除旧数据。

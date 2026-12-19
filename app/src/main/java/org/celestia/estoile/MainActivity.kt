@@ -99,17 +99,16 @@ class MainActivity : Activity() {
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
             }
         })
-        fun desktopButton(preview68: Boolean) = Button(this).apply {
-            text = if (preview68) "Plasma 6.8.4 · 实验" else "Plasma 6.3.6 · 桌面"
+        fun desktopButton() = Button(this).apply {
+            text = "Plasma 6.8.4 · 桌面"
             setOnClickListener {
                 startActivity(android.content.Intent(this@MainActivity, WaylandActivity::class.java)
-                    .putExtra("kwin", true).putExtra("plasma", true).putExtra("preview68", preview68)
+                    .putExtra("kwin", true).putExtra("plasma", true)
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
             }
         }
-        panel.addView(desktopButton(false))
         if (File(filesDir, "m3/plasma68/.ready").isFile) {
-            panel.addView(desktopButton(true))
+            panel.addView(desktopButton())
             panel.addView(android.widget.CheckBox(this).apply {
                 text = "6.8 下次启动使用 Vulkan 绘制 Qt Quick 界面"
                 isChecked = PlasmaProfile.vulkan(context)

@@ -2,9 +2,9 @@
 
 **当前开发优先级** 见 [M4 统一系统与 APT 计划](M4-Plan.md)。现有 Plasma 6.8 仍是直接展开的软件快照，暂勿在其中用 APT 安装、修复或升级。启动器的 APT 维护终端只管理独立测试环境。
 
-面向 Snapdragon 888 / Adreno 660 的横屏 Debian 13 桌面移植。当前版本 0.16.0-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制、DMA-BUF 跨进程传递、Turnip 直接渲染到 Android HardwareBuffer、Wayland 单窗口输入、linux-dmabuf 连续呈现、Zink 桌面 OpenGL 窗口、嵌套 KWin 6 和 Qt Quick 中文窗口。现已在应用私有目录运行 Plasma 6 Wayland 桌面并从启动器打开「天光」。详见 [移植计划](Celestia-Estoile-Plan.md)。
+面向 Snapdragon 888 / Adreno 660 的横屏 Debian 13 桌面移植。0.16.0-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制、DMA-BUF 跨进程传递、Turnip 直接渲染到 Android HardwareBuffer、Wayland 单窗口输入、linux-dmabuf 连续呈现、Zink 桌面 OpenGL 窗口、嵌套 KWin 6 和 Qt Quick 中文窗口。现已在应用私有目录运行 Plasma 6 Wayland 桌面并从启动器打开「天光」。详见 [移植计划](Celestia-Estoile-Plan.md)。
 
-当前进度见 [M3 Plasma 6 桌面实施计划](Celestia-Estoile-Plan.md#15-m3-plasma-6-桌面实施计划)。
+当前版本 0.17.0-dev，见 [M4 进度](M4-Plan.md)。
 
 ## 使用终端
 
@@ -126,32 +126,9 @@ QEMU_AARCH64="$PWD/build/usr/bin/qemu-aarch64" tools/desktop-check.sh
 
 该脚本在临时目录展开基础层，通过镜像内的 Debian 密钥环验证本地 trixie InRelease 和 arm64 索引摘要。运行 dpkg 审计、APT 依赖检查和无推荐包的模拟安装。输出 build/plasma-apt.txt 与 build/plasma-packages.txt，后者每行依次为包名、SHA256、仓库路径和版本。仅使用主仓库本地快照，结果用于容量和依赖分析，不含后续安全更新，也未执行桌面包的维护脚本。
 
-## M3c · Plasma 6 桌面
+## 日用桌面
 
-横屏点「Plasma 6.3.6 · 桌面」，等待底部面板出现。点左下角启动器，在 Favorites 或 All Applications 中选择「天光」，点「切换至白昼」，再点右上角「返回桌面」。当前菜单为英文。用 Android 返回键退出会话，原终端与 M3a 入口仍可独立使用。
-
-没有外接键盘时，点桌面右上角「键盘」展开 Android 端的美式键盘，点击需要输入的窗口。Shift、Ctrl 和 Alt 点亮后仅对下一键生效，可组合使用。支持字母、数字、常用符号、方向键、Tab、Esc 等。点「收起键盘」恢复画面大小。暂未支持中文输入、长按连发和自动弹出。当前系统仍是 Plasma 6.3.6，未安装 Plasma Keyboard。
-
-主界面「桌面分辨率」提供 1280 × 800、1600 × 1000、1920 × 1200（默认）、2240 × 1400、2560 × 1600。用左上角「返回」退出会话后选择，重新进入生效。KDE 的 System Settings 管理桌面偏好，嵌套输出尺寸由 Android 端决定。分辨率越高，软件合成成本越高。
-
-KDE 的 Scale 控制逻辑缩放。Android 主界面控制输出像素数。在已有 110% 配置的设备上，覆盖安装 0.13.1-dev 即可恢复启动，无需清除数据或重装 Debian。触摸和笔坐标按 WL-0 的逻辑缩放换算。6.3.6 的触屏和数位板页无法配置 Android 转发的输入。6.8.4 实验桌面已单独接入这两个设置页。
-
-M3b 已安装的设备请退出桌面，在重新构建并覆盖安装 APK 后执行 `tools/prepare-plasma.sh` 和 `tools/upgrade-plasma.sh "$SERIAL"`，原有 HOME 保留。KWrite 默认处理纯文本与常用代码，Debian 依赖的 Kate 也在菜单中。Dolphin 管理文件。Android 的 Debian 终端继续可用。
-
-新设备须先按下节构建 debug APK，平板预留至少 3 GiB 空间。以下命令从仓库根目录执行，SERIAL 为 adb devices 中的设备序列号。
-
-```sh
-adb -s "$SERIAL" install -r app/build/outputs/apk/debug/app-debug.apk
-tools/prepare-plasma.sh
-tools/install-plasma.sh "$SERIAL"
-tools/install-ghostty.sh "$SERIAL"
-python3 tests/plasma.py "$SERIAL"
-```
-
-- APK 不内置完整桌面。prepare 按 desktop/plasma.lock 下载和校验 800 个包，包含模拟安装清单及 qml-qt6。前述 desktop-check.sh 可根据签名索引重新生成清单并比对。仓库更新后若旧版本不可用，需保留缓存或重新核对快照。
-- install 通过调试版 run-as 将基础层及包传入 files/m3/plasma-v1.installing，由平板原生 ARM64 Debian 在 NativeGuest 内离线配置。维护身份只在来宾中模拟 root。通过 dpkg 审计和 APT 检查后，创建相对链接 files/m3/plasma-v1，保持内部绝对链接指向的物理目录稳定。已启用时脚本拒绝覆盖。桌面 HOME 在该目录下的 home/celestia，与普通终端隔离。
-- Ghostty 由单独的安装脚本提供，升级 M3b 后也需运行。Debian 13 main 的当前 ARM64 快照未包含它。脚本固定社区构建 [mkasberg/ghostty-ubuntu 1.4.0](https://github.com/mkasberg/ghostty-ubuntu/releases/tag/1.4.0-0-ppa2) 的 trixie ARM64 包及 SHA256，保留发行包的 /usr/bin/ghostty。安卓内核兼容副本在 /usr/local/bin/ghostty。
-- 回归脚本依赖 Python Pillow，会重启应用。默认布局下向应用内部 Wayland 注入触摸，检查 D-Bus 服务、菜单、昼夜画面差异、返回桌面及套接字清理。六张 1920 × 1200 PNG 写入 build/plasma-*.png。日志位于应用私有 cache/plasma。
+仅提供 [Plasma 6.8.4](#plasma-684-桌面)。旧版 6.3 桌面已下线，保留旧目录供迁移。独立 Debian 13 终端和单窗口 KWin 测试继续用于开发。[M4 验证](M4-Plan.md) 在独立目录进行。
 
 ## 在 x86-64 Linux 上构建
 
@@ -272,7 +249,7 @@ python3 tests/device.py "$ANDROID_SERIAL" --runs 3
 
 平板报告 HUAWEI M-Pencil 3 和 huawei,ts_pen。系统声明压力范围 0～1，底层压力轴 0～16384，TiltX/Y 为 ±90°。这些是设备声明范围，用户已在目标设备上确认诊断页试写正常。嵌套 Wayland 转发仍待验证。
 
-## Plasma 6.8.4 独立实验桌面
+## Plasma 6.8.4 桌面
 
 在已构建并安装 debug APK 的 DBY2-W00 上，退出桌面后执行以下命令。预留约 5 GiB 平板空间。传输时保持 ADB 连接。
 
@@ -282,9 +259,9 @@ tools/install-plasma68.sh "$SERIAL"
 adb -s "$SERIAL" shell am instrument -w -e preview 68 org.celestia.estoile/.PlasmaTest
 ```
 
-重新打开应用后选择「Plasma 6.8.4 · 实验」。实验入口默认 100%，勾选下方复选框后下次启动为 125%。嵌套 KWin 6.8 根据宿主提供的 wp_fractional_scale_v1 设定比例，KDE 内的缩放滑块不会改变宿主比例。触摸支持 Wayland 文本输入的控件时由 KWin 调起 Plasma Keyboard。顶部的应用键盘仍可手动使用。退出后可切回「Plasma 6.3.6 · 桌面」。
+重新打开应用后选择「Plasma 6.8.4 · 桌面」。桌面入口默认 100%，勾选下方复选框后下次启动为 125%。嵌套 KWin 6.8 根据宿主提供的 wp_fractional_scale_v1 设定比例，KDE 内的缩放滑块不会改变宿主比例。触摸支持 Wayland 文本输入的控件时由 KWin 调起 Plasma Keyboard。顶部的应用键盘仍可手动使用。
 
-- 实验目录为 `files/m3/plasma68`，使用独立的 home、D-Bus 和 Wayland 套接字。日志在 `cache/plasma68`。这是基于 trixie-slim 展开 sid 和 experimental 软件包的运行时快照，dpkg 数据库只反映底包，请勿在其中用 APT 升级。终端和原桌面的软件源保持不变。
+- 桌面目录为 `files/m3/plasma68`，使用独立的 home、D-Bus 和 Wayland 套接字。日志在 `cache/plasma68`。这是基于 trixie-slim 展开 sid 和 experimental 软件包的运行时快照，dpkg 数据库只反映底包，请勿在其中用 APT 升级。独立终端的软件源保持不变。
 - `desktop/plasma68.lock` 固定 arm64 软件包的 SHA256 与镜像路径。维护者可用 `tools/resolve-plasma68.sh` 在主机 QEMU 下重新解析签名索引，输出完整清单 `build/k68/plasma.lock` 和增量清单 `build/k68/apps.lock`。滚动仓库可能移除旧包，需保留已验证的 `build/k68/debs` 缓存。更新 KWin 时检查 `compositor/kgsl68.c` 依赖的 C++ 符号。
 - 0.16.0-dev 默认通过 Qt Quick Vulkan 和 Turnip 绘制 Plasma 6.8 客户端。若出现兼容问题，在启动页取消勾选「6.8 下次启动使用 Vulkan 绘制 Qt Quick 界面」，重新进入桌面即可恢复客户端软件绘制。KWin 仍以 OpenGL 经 Zink / Turnip 合成，Plasma Keyboard 保留软件绘制。各应用独立选择的图形后端不由此选项统一控制。
 - KWin 完成绘制后，宿主将线性 DMA-BUF 的变化区域上传到 Android GLES 纹理。EGL 初始化失败时回退到 Bitmap。宿主仅支持全尺寸主图层与固定横屏，不支持叠加层和 GPU 热插拔。详见 [DroidDeck 对照、同步诊断及复测](RENDERING.md)。
@@ -309,7 +286,7 @@ done
 
 ### 在 Plasma 6.8.4 中试笔
 
-打开「Plasma 6.8.4 · 实验」，等待面板出现。点顶部「试笔」打开全屏准星。用 M-Pencil 从轻到重划线，观察橙色压力环。把笔杆向右、向下倾斜，蓝点应跟随笔杆方向。点「结束试笔」返回同一桌面。
+打开「Plasma 6.8.4 · 桌面」，等待面板出现。点顶部「试笔」打开全屏准星。用 M-Pencil 从轻到重划线，观察橙色压力环。把笔杆向右、向下倾斜，蓝点应跟随笔杆方向。点「结束试笔」返回同一桌面。
 
 Android 采集笔事件和历史样本，按当前输出比例换算为逻辑坐标。KWin 6.8.4 接收绝对位置、压力、两个方向的倾角、接近和离开事件，再通过 Wayland tablet-v2 发给支持的应用。普通 Plasma 会话不记录原始笔迹。准星诊断客户端会把收到的测试事件写到应用私有的 `cache/plasma68/estoile-target.log`。
 
@@ -322,7 +299,7 @@ Android 采集笔事件和历史样本，按当前输出比例换算为逻辑坐
 - Touchscreen 的 Enabled 控制 Celestia Touchscreen。取消勾选并应用后，手指无法操作 Linux 桌面。可用笔操作，或点 Android 顶栏「输入设备」→「全部启用」恢复两种输入。顶栏也能单独关闭 M-Pencil。已打开的设置页如仍显示旧值，请重新进入。
 - Drawing Tablet 的 Pen 页可调压力曲线。用「试笔」对比轻压和重压。切换到相对模式后，抬笔再落下会从上次位置继续移动。
 - Display 页可设笔的有效区域和屏幕映射区域。要修改 Mapped Area，先在 Map to screen 中选择固定输出 WL-0。只有一个横屏输出，映射到整个工作区也使用这块屏幕。超出映射范围的坐标限制在边界。
-- 设置保存在实验桌面的 `~/.config/estoile-input.json`。顶栏「全部启用」保留压感和区域设置。KDE 的 Defaults 用于恢复默认曲线和区域。当前未接入 libwacom 硬件信息、数位板快捷键、旋转校准和硬件压力阈值。
+- 设置保存在桌面的 `~/.config/estoile-input.json`。顶栏「全部启用」保留压感和区域设置。KDE 的 Defaults 用于恢复默认曲线和区域。当前未接入 libwacom 硬件信息、数位板快捷键、旋转校准和硬件压力阈值。
 
 以下调试命令会重启应用，请先保存工作并退出。两轮共用独立的 `estoile-input-test.json`，请按顺序运行。第一轮的界面点击按英文默认窗口位置和 1920 × 1200 布局编写。
 
@@ -333,7 +310,7 @@ adb -s "$SERIAL" shell am instrument -w -e preview 68 -e devices reload -e scale
 
 ### M3f · 日用应用和 Zsh
 
-Plasma 6.8.4 实验桌面使用独立的用户目录。首次安装按前面的完整安装流程执行，已有 6.8 桌面只需覆盖安装 APK 后执行下面的增量安装。先退出桌面，不要清除应用数据。宿主需有本项目的交叉编译工具链、GNU patch、tar 和 unzip。增量安装预留 2 GiB 平板空间。
+Plasma 6.8.4 桌面使用独立的用户目录。首次安装按前面的完整安装流程执行，已有 6.8 桌面只需覆盖安装 APK 后执行下面的增量安装。先退出桌面，不要清除应用数据。宿主需有本项目的交叉编译工具链、GNU patch、tar 和 unzip。增量安装预留 2 GiB 平板空间。
 
 ```sh
 tools/prepare-plasma.sh plasma68
@@ -348,11 +325,10 @@ tools/install-apps68.sh "$SERIAL"
 - `celestia` 是 NativeGuest 映射的普通用户。安装了 Zsh 的环境默认使用 `/usr/bin/zsh`，可用 `getent passwd celestia` 查看。维护终端继续使用模拟 root 和 Bash。`/bin/sh` 保持 Debian 默认。三个环境各有自己的 HOME。
 - `desktop/estoile.zshrc` 提供简洁提示符、Git 分支、历史记录、补全、自动建议、语法高亮、zoxide 和 fzf。Ctrl+R 搜索历史，`z` 跳转目录。不加载 Bash 脚本、Oh My Zsh 或第三方镜像环境变量。安装只在缺少 .zshrc 时创建文件。
 
-独立 Debian 13 终端和旧版 Plasma 6.3.6 可分别安装下列 Debian 13 包。先初始化对应环境并退出会话。这里仅安装 Zsh 及其配套工具。
+独立 Debian 13 终端可安装下列 Debian 13 包。先初始化对应环境并退出会话。这里仅安装 Zsh 及其配套工具。
 
 ```sh
 tools/install-zsh.sh "$SERIAL" terminal
-tools/install-zsh.sh "$SERIAL" plasma63
 ```
 
 调试命令会重启应用。第一轮通过 KDE 打开样例文件和应用，第二轮用临时 PNG 回放笔迹、撤销并向 example.org 发起 HTTPS 请求。截图和日志保存在应用私有的 cache/plasma68 中。核对应用画面时请同时查看截图，测试进程退出码只表示调试脚本完成。

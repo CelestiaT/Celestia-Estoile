@@ -3,7 +3,7 @@ package org.celestia.estoile
 import android.content.Context
 import java.io.File
 
-/** Provision only the isolated, dpkg-configured desktop tree. */
+/** Require the separately provisioned 6.8 desktop. */
 internal object PlasmaProfile {
     const val DEFAULT_WIDTH = 1920
     val widths = listOf(1280, 1600, DEFAULT_WIDTH, 2240, 2560)
@@ -17,11 +17,11 @@ internal object PlasmaProfile {
     fun previewScale(context: Context): Int =
         if (context.getSharedPreferences("plasma", Context.MODE_PRIVATE).getBoolean("large68", false)) 150 else 120
 
-    fun root(context: Context, preview: Boolean = false): File {
-        val root = File(context.filesDir, if (preview) "m3/plasma68" else "m3/plasma-v1").canonicalFile
-        check(root.parentFile == File(context.filesDir, "m3").canonicalFile)
-        check(File(root, "usr/bin/plasmashell").canExecute()) {
-            "请先运行 tools/install-plasma.sh 安装 Plasma 桌面"
+    fun root(context: Context): File {
+        val root = File(context.filesDir, "m3/plasma68").canonicalFile
+        check(root == File(context.filesDir.canonicalFile, "m3/plasma68"))
+        check(File(root, ".ready").isFile && File(root, "usr/bin/plasmashell").canExecute()) {
+            "请先运行 tools/install-plasma68.sh 安装 Plasma 桌面"
         }
         return root
     }

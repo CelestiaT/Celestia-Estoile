@@ -33,7 +33,7 @@ class FrameTest : Instrumentation() {
         val result = Bundle()
         val activity = startActivitySync(Intent(targetContext, WaylandActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            .putExtra("kwin", true).putExtra("plasma", true).putExtra("preview68", true)
+            .putExtra("kwin", true).putExtra("plasma", true)
             .putExtra("bitmapTest", bitmap)) as WaylandActivity
         val samples = ConcurrentLinkedQueue<LongArray>()
         val w = PlasmaProfile.width(targetContext)
@@ -77,7 +77,7 @@ class FrameTest : Instrumentation() {
                 }
             }
             if (stress) {
-                val temp = File.createTempFile("paint", ".qml", File(PlasmaProfile.root(targetContext,true), "tmp"))
+                val temp = File.createTempFile("paint", ".qml", File(PlasmaProfile.root(targetContext), "tmp"))
                 scene = temp
                 temp.writeText("""
                     import QtQuick

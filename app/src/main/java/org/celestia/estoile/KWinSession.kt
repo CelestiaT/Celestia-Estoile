@@ -6,7 +6,6 @@ import android.system.Os
 import android.os.SystemClock
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import org.json.JSONArray
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -17,15 +16,14 @@ internal class KWinSession(
     private val quick: Boolean,
     private val plasma: Boolean,
     private val width: Int,
-    private val preview: Boolean = false,
-    private val previewScale: Int = if (preview) PlasmaProfile.previewScale(context) else 120,
+    private val previewScale: Int = if (plasma) PlasmaProfile.previewScale(context) else 120,
     private val tracePen: Boolean = !plasma,
     isolatedInput: Boolean = false,
-    private val gpuClients: Boolean = preview && PlasmaProfile.vulkan(context),
+    private val gpuClients: Boolean = plasma && PlasmaProfile.vulkan(context),
     private val graphicsTest: String? = null
 ) : AutoCloseable {
     private val root = when {
-        plasma -> PlasmaProfile.root(context, preview)
+        plasma -> PlasmaProfile.root(context)
         quick -> QuickImage.prepare(context)
         else -> File(context.cacheDir, "kwroot")
     }
@@ -35,8 +33,7 @@ internal class KWinSession(
         else -> "estoile-target"
     }
     private val logs = File(context.cacheDir, when {
-        preview -> "plasma68"
-        plasma -> "plasma"
+        plasma -> "plasma68"
         quick -> "quick"
         else -> "kwin"
     }).apply { mkdirs() }
@@ -50,38 +47,14 @@ internal class KWinSession(
     private var writer: Thread? = null
     @Volatile private var penError: Throwable? = null
 
-    // Nested KWin receives input in logical coordinates. Its outer Wayland
-    // buffer scale is ceil(scale), so it cannot represent e.g. 110%.
-    private val config = File(root, "home/celestia/.config/kwinoutputconfig.json")
     var scale = 1f
         private set
-    private var lastConfig = -1L
-    private var nextCheck = 0L
 
     private fun updateScale() {
-        if (preview) {
-            // KWin 6.8 sends the rounded logical output bounds on every present.
-            scale = width.toFloat() / WaylandBridge.logicalWidth()
-            return
-        }
-        val now = SystemClock.uptimeMillis()
-        if (!plasma || now < nextCheck) return
-        nextCheck = now + 150
-        val modified = config.lastModified()
-        if (modified == lastConfig) return
-        if (!config.isFile) return
-        val value = runCatching {
-            val entries = JSONArray(config.readText())
-            val outputs = (0 until entries.length()).map { entries.getJSONObject(it) }
-                .first { it.optString("name") == "outputs" }.getJSONArray("data")
-            (0 until outputs.length()).map { outputs.getJSONObject(it) }
-                .first { it.optString("connectorName") == "WL-0" }.optDouble("scale", 1.0)
-        }.getOrNull() ?: return
-        if (value > 0 && value <= 5) scale = value.toFloat()
-        lastConfig = modified
+        if (plasma) scale = width.toFloat() / WaylandBridge.logicalWidth()
     }
 
-    private val inputFile = File(config.parentFile, if (isolatedInput) "estoile-input-test.json" else "estoile-input.json")
+    private val inputFile = File(File(root, "home/celestia/.config"), if (isolatedInput) "estoile-input-test.json" else "estoile-input.json")
     private var suppressTouch = false
 
     fun inputEnabled(): BooleanArray {
@@ -100,7 +73,7 @@ internal class KWinSession(
 
     fun input(kind: Int, x: Int, y: Int, code: Int, time: Int) {
         // Latch for the entire contact so that a disabled device never loses its up.
-        if (preview && kind in 0..3) {
+        if (plasma && kind in 0..3) {
             if (kind == 0) suppressTouch = !inputEnabled()[0]
             if (suppressTouch) return
         }
@@ -156,11 +129,11 @@ internal class KWinSession(
             QuickImage.unpack(root, context.assets.open("kwin.zip"))
             stamp.writeText(apk)
         }
-        val modules = if (preview) listOf("kgsl68.so", "libestoile-pen68.so") else listOf("libestoile-pen.so")
+        val modules = if (plasma) listOf("kgsl68.so", "libestoile-pen68.so") else listOf("libestoile-pen.so")
         for (name in modules) {
             context.assets.open("wayland/$name").use { src -> File(lib, name).outputStream().use { src.copyTo(it) } }
         }
-        if (!quick && (!plasma || preview)) {
+        if (!quick) {
             val client = File(root, "usr/bin/estoile-target")
             context.assets.open("wayland/target").use { src -> client.outputStream().use { src.copyTo(it) } }
             check(client.setExecutable(true, true))
@@ -175,7 +148,7 @@ internal class KWinSession(
     private var penTarget: Process? = null
 
     fun togglePenTarget(): Boolean {
-        check(preview)
+        check(plasma)
         val current = penTarget
         if (current?.isAlive == true) {
             current.destroy()
@@ -198,7 +171,7 @@ internal class KWinSession(
         val libraries = if (plasma) "$lib:$lib/libproxy:$lib/pulseaudio:$root/usr/lib" else "$graphics:$lib:$lib/libproxy:$root/usr/lib"
         // glibc --preload is local to this exec. Plasma Keyboard and other
         // children must never inherit KWin's private ABI or udev overrides.
-        val preload = if (preview && name == "kwin_wayland")
+        val preload = if (plasma && name == "kwin_wayland")
             arrayOf("--preload", "$lib/kgsl68.so:$lib/libestoile-pen68.so") else emptyArray()
         val pb = ProcessBuilder(exec.path, ld.path, ld.path, *preload, "--library-path",
             libraries, "--argv0", guestPath, exe.path, *args)
@@ -206,7 +179,7 @@ internal class KWinSession(
         pb.environment().apply {
             clear()
             for (entry in shell.env) put(entry.substringBefore('='), entry.substringAfter('='))
-            if (preview && name == "kwin_wayland") {
+            if (plasma && name == "kwin_wayland") {
                 put("ESTOILE_INPUT_FILE", "/home/celestia/.config/${inputFile.name}")
                 put("ESTOILE_LOGICAL_WIDTH", ((width * 120 + previewScale / 2) / previewScale).toString())
                 put("ESTOILE_LOGICAL_HEIGHT", ((width * 75 + previewScale / 2) / previewScale).toString())
@@ -218,19 +191,19 @@ internal class KWinSession(
             } else if (name == "kwin_wayland") put("LD_PRELOAD", getValue("LD_PRELOAD") + ":$lib/libestoile-pen.so")
             // Ordinary GL clients (including Ghostty) must keep Mesa's own
             // selection. Forcing Zink there can produce transparent windows.
-            if (preview && (name == "kwin_wayland" || graphicsTest == "opengl")) {
+            if (plasma && (name == "kwin_wayland" || graphicsTest == "opengl")) {
                 put("MESA_LOADER_DRIVER_OVERRIDE", "zink")
                 put("GALLIUM_DRIVER", "zink")
                 put("LIBGL_KOPPER_DRI2", "true")
             }
-            if (preview && (name == "kwin_wayland" || gpuClients)) {
+            if (plasma && (name == "kwin_wayland" || gpuClients)) {
                 put("VK_DRIVER_FILES", "/usr/lib/turnip.json")
                 put("VK_ICD_FILENAMES", "/usr/lib/turnip.json")
             }
             // KWin creates Plasma Keyboard from its own startup environment.
             // Keep the known-good keyboard backend independent of Qt app policy.
             // KWin's compositor itself still uses OpenGL (O2).
-            val acceleratedQt = preview && gpuClients && name != "kwin_wayland"
+            val acceleratedQt = plasma && gpuClients && name != "kwin_wayland"
             if (acceleratedQt && graphicsTest != "opengl") put("QSG_RHI_BACKEND", "vulkan")
             if (graphicsTest != null) put("QSG_INFO", "1")
             put("DDNATV_REAL_EXE", exe.path)
@@ -241,7 +214,7 @@ internal class KWinSession(
             put("KDE_SESSION_VERSION","6")
             put("KDE_APPLICATIONS_AS_SCOPE","0")
             put("QT_FORCE_STDERR_LOGGING","1")
-            put("KWIN_COMPOSE", if (preview) "O2" else "Q")
+            put("KWIN_COMPOSE", if (plasma) "O2" else "Q")
             put("KWIN_USE_OVERLAYS","0")
             put("KWIN_FORCE_SW_CURSOR","1")
             if (!acceleratedQt) put("QT_QUICK_BACKEND","software")
@@ -304,7 +277,7 @@ internal class KWinSession(
         check(probe.waitFor(5, TimeUnit.SECONDS) && probe.exitValue() == 0) {
             "D-Bus · " + File(logs,"dbus-send.log").readText().takeLast(180)
         }
-        val table = if (preview) File(run, "formats").apply {
+        val table = if (plasma) File(run, "formats").apply {
             val data = ByteBuffer.allocate(64).order(ByteOrder.LITTLE_ENDIAN)
             for (format in listOf("XR24","AR24","XB24","AB24"))
                 data.put(format.toByteArray()).putInt(0).putLong(0)
@@ -314,11 +287,11 @@ internal class KWinSession(
             val bridge = WaylandBridge
             try {
                 val height = width * 5 / 8
-                check(bridge.open("$run/wayland-0",width,height,fd.fd, if (preview) Os.stat("/dev/kgsl-3d0").st_rdev else 0, previewScale) == 0)
+                check(bridge.open("$run/wayland-0",width,height,fd.fd, if (plasma) Os.stat("/dev/kgsl-3d0").st_rdev else 0, previewScale) == 0)
                 val kwin = launch("kwin_wayland","--wayland-display","wayland-0","--socket","wayland-1",
                     "--width",width.toString(),"--height",height.toString(),"--no-lockscreen",
-                    *(if (preview) emptyArray() else arrayOf("--no-global-shortcuts")),
-                    *(if (preview) arrayOf("--inputmethod", "/usr/bin/plasma-keyboard") else emptyArray()))
+                    *(if (plasma) emptyArray() else arrayOf("--no-global-shortcuts")),
+                    *(if (plasma) arrayOf("--inputmethod", "/usr/bin/plasma-keyboard") else emptyArray()))
                 render(kwin, File(logs,"kwin_wayland.log"))
             } finally {
                 close()

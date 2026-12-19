@@ -53,7 +53,6 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         private const val TAG = "EstoileWayland"
         private val worker = Executors.newSingleThreadExecutor()
     }
-    private val preview by lazy { intent.getBooleanExtra("preview68", false) }
     private val plasma by lazy { intent.getBooleanExtra("plasma", false) }
     private val quick by lazy { intent.getBooleanExtra("quick", false) }
     private val kwin by lazy { intent.getBooleanExtra("kwin", false) }
@@ -63,7 +62,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
     private val W by lazy { if (plasma) PlasmaProfile.width(this) else if (dma || kwin) 1280 else 1200 }
     private val H get() = W * 5 / 8
     @Volatile internal var onFrame: ((Long, Long, Long, Int) -> Unit)? = null
-    private val stream by lazy { preview && !intent.getBooleanExtra("bitmapTest", false) }
+    private val stream by lazy { plasma && !intent.getBooleanExtra("bitmapTest", false) }
     private val wakeLock = Any()
     private var wakeWriter: ParcelFileDescriptor? = null
     private val pulse = byteArrayOf(1)
@@ -158,7 +157,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
             gravity = Gravity.CENTER_VERTICAL
             addView(Button(context).apply { text = "返回"; setOnClickListener { finish() } })
             addView(status, LinearLayout.LayoutParams(0, -2, 1f))
-            if (preview) addView(Button(context).apply {
+            if (plasma) addView(Button(context).apply {
                 text = "试笔"
                 setOnClickListener {
                     onDesktop { desktop ->
@@ -175,7 +174,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                     syncCapture()
                 }
             })
-            if (preview) addView(Button(context).apply {
+            if (plasma) addView(Button(context).apply {
                 text = "输入设备"
                 setOnClickListener {
                     onDesktop { desktop ->
@@ -249,7 +248,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
-        if (preview != intent.getBooleanExtra("preview68", false) || plasma != intent.getBooleanExtra("plasma", false) || quick != intent.getBooleanExtra("quick", false) || kwin != intent.getBooleanExtra("kwin", false) || pool != intent.getBooleanExtra("pool", false) || zink != intent.getBooleanExtra("zink", false) ||
+        if (plasma != intent.getBooleanExtra("plasma", false) || quick != intent.getBooleanExtra("quick", false) || kwin != intent.getBooleanExtra("kwin", false) || pool != intent.getBooleanExtra("pool", false) || zink != intent.getBooleanExtra("zink", false) ||
             (!zink && !pool && dma != intent.getBooleanExtra("dma", false))) {
             setIntent(intent)
             recreate()
@@ -478,8 +477,8 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
 
     private fun session() {
         if (kwin) {
-            runOnUiThread { status.text = if (preview) "正在准备 Plasma 6.8.4 实验会话…" else "正在准备独立的 Debian 13 / KWin 6 会话…" }
-            KWinSession(applicationContext, quick, plasma, W, preview).use { desktop ->
+            runOnUiThread { status.text = if (plasma) "正在准备 Plasma 6.8.4 会话…" else "正在准备独立的 Debian 13 / KWin 6 会话…" }
+            KWinSession(applicationContext, quick, plasma, W).use { desktop ->
                 penSession = desktop
                 desktop.run { process, log ->
                     render(process, log, desktop)
@@ -619,7 +618,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                     if (frame == 0) continue
                     ready = true
                     desktop.requestSupportInfo()
-                    runOnUiThread { status.text = "Plasma 6.8.4 · 实验 · Adreno 660 · $W × $H" }
+                    runOnUiThread { status.text = "Plasma 6.8.4 · Adreno 660 · $W × $H" }
                 }
                 synchronized(lock) {
                     val holder = output
@@ -694,7 +693,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                     desktop?.requestSupportInfo()
                     Log.i(TAG, "first frame dma=$dma")
                     runOnUiThread {
-                        status.text = if (preview) "Plasma 6.8.4 · 实验 · Adreno 660 · $W × $H" else if (plasma) "Debian 13   ·   Plasma 6   ·   Wayland   ·   $W × $H"
+                        status.text = if (plasma) "Plasma 6.8.4 · Adreno 660 · $W × $H"
                             else if (quick) "Debian 13   ·   KWin 6   ·   Qt Quick   ·   1280 × 800"
                             else if (kwin) "KWin 6   ·   wayland-0 → wayland-1   ·   1280 × 800   ·   QPainter   ·   长按此处回放笔迹"
                             else if (zink) "Zink   /   OpenGL   ·   EGL Wayland   ·   1280 × 800   ·   DMA-BUF 复制"

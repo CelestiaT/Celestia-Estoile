@@ -8,25 +8,7 @@ trap 'rm -rf "$tmp"' EXIT
 root=$tmp/debian
 lib=$root/usr/lib/aarch64-linux-gnu
 mkdir "$root"
-python3 - "$root" <<'PY'
-from zipfile import ZipFile
-from pathlib import Path
-import sys
-root=Path(sys.argv[1])
-with ZipFile('app/build/base/debian.zip') as z:
-    for name in z.namelist():
-        if name == 'links.tsv': continue
-        if name.endswith('/'):
-            (root/name).mkdir(parents=True,exist_ok=True)
-            continue
-        path=root/name[2:]
-        path.parent.mkdir(parents=True,exist_ok=True)
-        path.write_bytes(z.read(name))
-        if name.startswith('x/'): path.chmod(0o755)
-    for line in z.read('links.tsv').decode().splitlines():
-        path,target=line.split('\t')
-        (root/path).symlink_to(target)
-PY
+python3 tools/unpack-base.py "$root"
 release=build/debian/InRelease
 gpgv --keyring "$root/usr/share/keyrings/debian-archive-keyring.pgp" "$release"
 grep -qx 'Codename: trixie' "$release"
@@ -47,7 +29,7 @@ guest() {
         DDNATV_REAL_EXE="$root/usr/bin/$name" "$qemu" -E LD_PRELOAD="$root/usr/lib/libddnatv-hook.so" \
         "$lib/ld-linux-aarch64.so.1" --library-path "$lib:$root/usr/lib" --argv0 "$name" "$root/usr/bin/$name" "$@"
 }
-if [[ ${1:-} == plasma68 ]]; then
+if [[ ${1:-} == plasma68 || ${1:-} == m4 ]]; then
     # Resolve only in a throwaway copy. Never add sid to a user's trixie apt sources.
     : >"$root/etc/apt/sources.list.d/debian.sources"
     for suite in sid experimental; do
@@ -61,14 +43,38 @@ if [[ ${1:-} == plasma68 ]]; then
         xz -dc "build/k68/$suite.xz" > "${prefix}_main_binary-arm64_Packages"
         echo "deb https://mirrors.tuna.tsinghua.edu.cn/debian $suite main" >>"$root/etc/apt/sources.list"
     done
-    guest apt-get -s -t experimental --no-install-recommends install \
-        plasma-workspace plasma-desktop kwin-wayland kwin-style-breeze breeze-cursor-theme \
-        plasma-keyboard kscreen systemsettings qt6-wayland dbus-daemon fonts-wqy-microhei \
-        qml-qt6 libgles2 libgl1-mesa-dri libegl-mesa0 libvulkan1 libglib2.0-bin \
-        kwrite dolphin gwenview firefox-esr krita/sid krita-data/sid libadwaita-1-0 libgtk-4-1 libonig5 \
-        curl/sid libcurl4t64/sid libngtcp2-crypto-ossl0/sid wget git btop tree ncdu zoxide fzf fastfetch zsh zsh-autosuggestions zsh-syntax-highlighting \
-        neovim/sid ffmpeg/sid mpv/sid ripgrep jq fd-find \
-        less file ca-certificates shared-mime-info fonts-dejavu-mono qtwayland5 \
+    seeds=(
+        plasma-workspace plasma-desktop kwin-wayland kwin-style-breeze breeze-cursor-theme
+        plasma-keyboard kscreen systemsettings qt6-wayland dbus-daemon fonts-wqy-microhei
+        qml-qt6 libgles2 libgl1-mesa-dri libegl-mesa0 libvulkan1 libglib2.0-bin
+        kwrite dolphin gwenview firefox-esr krita/sid krita-data/sid libadwaita-1-0 libgtk-4-1 libonig5
+        curl/sid libcurl4t64/sid libngtcp2-crypto-ossl0/sid wget git btop tree ncdu zoxide fzf fastfetch zsh zsh-autosuggestions zsh-syntax-highlighting
+        neovim/sid ffmpeg/sid mpv/sid ripgrep jq fd-find
+        less file ca-certificates shared-mime-info fonts-dejavu-mono qtwayland5
+    )
+    if [[ $1 == m4 ]]; then
+        mkdir -p build/m4
+        : > "$root/tmp/empty"
+        # Allow only the reviewed Plasma subset from experimental.
+        {
+            echo "Package: $(xargs <desktop/m4-experimental.txt)"
+            printf 'Pin: release a=experimental\nPin-Priority: 990\n\n'
+            printf 'Package: *\nPin: release a=experimental\nPin-Priority: -1\n'
+        } >"$root/etc/apt/preferences.d/estoile"
+        awk '/^Package: / {p=$2} /^Essential: yes$|^Priority: required$/ {print p}' \
+            "$lists/"*sid_main_binary-arm64_Packages | sort -u >build/m4/required
+        mapfile -t base <build/m4/required
+        guest apt-get -o Dir::State::status=/tmp/empty -s --no-install-recommends install \
+            "${base[@]}" apt debian-archive-keyring ca-certificates >build/m4/core.txt
+        guest apt-get -o Dir::State::status=/tmp/empty -s --no-install-recommends install \
+            "${base[@]}" apt debian-archive-keyring "${seeds[@]%/sid}" >build/m4/apt.txt
+        python3 tools/plasma-manifest.py m4
+        awk '/^Inst / {print $2,substr($3,2)}' build/m4/core.txt | diff -u desktop/m4-core.lock -
+        diff -u desktop/m4-system.lock build/m4/system.lock
+        sha256sum -c desktop/m4.sha256
+        exit 0
+    fi
+    guest apt-get -s -t experimental --no-install-recommends install "${seeds[@]}" \
         >build/k68/apt.txt
     grep '^Inst plasma-workspace ' build/k68/apt.txt
     exit 0

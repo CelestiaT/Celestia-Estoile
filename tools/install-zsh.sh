@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
-# Use only Debian 13 packages in the standalone terminal and original desktop.
+# Use only Debian 13 packages in the standalone terminal.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 serial=${1:?ADB serial required}
 app=org.celestia.estoile
 device() { adb -s "$serial" shell -T run-as "$app" "$@"; }
-case ${2:?Specify terminal or plasma63} in
+case ${2:?Specify terminal} in
     terminal) root=files/trixie; mode=stage-terminal ;;
-    plasma63) root=files/m3/plasma-v1; mode=stage63 ;;
     *) exit 2 ;;
 esac
 device test -x "$root/usr/bin/apt-get"
