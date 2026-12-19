@@ -428,6 +428,17 @@ JNI(input)(JNIEnv *e, jobject self, jint kind, jint x, jint y, jint code, jint t
             pointer_frame();
         }
     }
+    if (pointer && (kind == 9 || kind == 10) && code) {
+        uint32_t axis = kind == 9 ? WL_POINTER_AXIS_VERTICAL_SCROLL : WL_POINTER_AXIS_HORIZONTAL_SCROLL;
+        wl_pointer_send_motion(pointer, time, fx, fy);
+        pointer_frame();
+        if (wl_resource_get_version(pointer) >= WL_POINTER_AXIS_SOURCE_SINCE_VERSION) {
+            wl_pointer_send_axis_source(pointer, WL_POINTER_AXIS_SOURCE_WHEEL);
+            if (code % 2560 == 0) wl_pointer_send_axis_discrete(pointer, axis, code / 2560);
+        }
+        wl_pointer_send_axis(pointer, time, axis, code);
+        pointer_frame();
+    }
     if (keyboard && (kind == 7 || kind == 8))
         wl_keyboard_send_key(keyboard, next_serial(), time, code, kind == 7);
     return 0;

@@ -357,3 +357,15 @@ tools/install-zsh.sh "$SERIAL" plasma63
 adb -s "$SERIAL" shell am instrument -w -e preview 68 -e apps yes org.celestia.estoile/.PlasmaTest
 adb -s "$SERIAL" shell am instrument -w -e preview 68 -e apps krita org.celestia.estoile/.PlasmaTest
 ```
+
+### 外接鼠标和键盘
+
+从 0.15.1-dev 起，KWin 桌面区域使用 Linux 光标。Android 顶栏仍显示系统指针。鼠标支持左右键、中键和滚轮。物理键盘优先使用 Linux 扫描码，缺少扫描码时回退到常用 Android 键码。键盘布局和长按重复由 Linux 会话处理。Android 拦截的系统快捷键可能无法传入桌面。窗口失焦、应用暂停或键盘断连时释放按键。
+
+保存工作并退出桌面后可运行以下回归测试。无线调试时，SERIAL 使用 adb devices 列出的无线设备地址。
+
+```sh
+adb -s "$SERIAL" shell am instrument -w org.celestia.estoile/.PeripheralTest
+```
+
+测试在实际 Android Activity 和 Plasma 6.8.4 会话中合成 Android 输入事件，检查桌面 Surface 的隐藏指针设置、Qt Quick 文本框中的 Ctrl+A、Shift、字母、数字、标点、退格、回车和向上滚轮。测试只输出固定的成功标记。还需用实物确认系统光标绘制和蓝牙设备发送的按键。

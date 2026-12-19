@@ -2,6 +2,7 @@ package org.celestia.estoile
 
 import android.app.Activity
 import android.graphics.*
+import android.hardware.input.InputManager
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
@@ -83,6 +84,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
     @Volatile private var stopped = false
     private lateinit var status: TextView
     private var keyboard: DesktopKeyboard? = null
+    private val hardware = HardwareKeyboard { code, down -> send(if (down) 7 else 8, 0, 0, code) }
 
     internal lateinit var desktopView: SurfaceView
         private set
@@ -152,6 +154,15 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         // Keep the Surface's hardware canvas at one size. Some API 31 devices
         // stretch a resized canvas a second time, breaking touch alignment.
         val display = FrameLayout(this)
+        if (kwin) {
+            // KWin draws the pointer into the desktop. Leave the Android
+            // toolbar and keyboard overlay with their normal host cursors.
+            view.pointerIcon = PointerIcon.getSystemIcon(this, PointerIcon.TYPE_NULL)
+            view.setOnGenericMotionListener { _, event ->
+                if (event.actionMasked == MotionEvent.ACTION_SCROLL &&
+                    event.isFromSource(InputDevice.SOURCE_MOUSE)) handle(event) else false
+            }
+        }
         display.addView(view, FrameLayout.LayoutParams(-1, -1))
         column.addView(display, LinearLayout.LayoutParams(-1, 0, 1f))
         if (plasma) {
@@ -231,7 +242,19 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (kwin) getSystemService(InputManager::class.java).registerInputDeviceListener(hardware, null)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) hardware.releaseAll()
+    }
+
     override fun onPause() {
+        if (kwin) getSystemService(InputManager::class.java).unregisterInputDeviceListener(hardware)
+        hardware.releaseAll()
         keyboard?.reset()
         pen.leave()
         if (finger >= 0) send(3, 0, 0)
@@ -278,7 +301,11 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
             lastY = y
             when (action) {
                 MotionEvent.ACTION_DOWN -> {
-                    button = if (e.buttonState and MotionEvent.BUTTON_SECONDARY != 0) 273 else 272
+                    button = when {
+                        e.buttonState and MotionEvent.BUTTON_SECONDARY != 0 -> 273
+                        e.buttonState and MotionEvent.BUTTON_TERTIARY != 0 -> 274
+                        else -> 272
+                    }
                     send(5, x, y, button)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (button != 0) {
@@ -286,12 +313,19 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                     button = 0
                 }
                 MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_MOVE -> send(4, x, y)
+                MotionEvent.ACTION_SCROLL -> {
+                    val vertical = -e.getAxisValue(MotionEvent.AXIS_VSCROLL)
+                    val horizontal = e.getAxisValue(MotionEvent.AXIS_HSCROLL)
+                    if (vertical != 0f) send(9, x, y, (vertical * 2560).toInt())
+                    if (horizontal != 0f) send(10, x, y, (horizontal * 2560).toInt())
+                }
             }
         }
         return true
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (kwin) return hardware.dispatch(event) || super.dispatchKeyEvent(event)
         if (dma) return super.dispatchKeyEvent(event)
         val code = when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> 105

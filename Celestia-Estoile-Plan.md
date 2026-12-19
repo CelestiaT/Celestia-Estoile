@@ -281,3 +281,9 @@ DBY2-W00，1920 × 1200，125%，60 Hz。每个样本为预热后 6 秒的 Andro
 ### 后续排查的刷新问题
 
 用户反馈菜单边缘偶发残留、注销页出现横向大块旧图。宿主按 damage_buffer 外接矩形更新持久纹理，并忽略嵌套表面的普通 damage。菜单阴影、透明度变化和全屏过渡都需要重绘原遮挡区。斜切边缘也可能来自上游渲染或缓冲同步，单帧无法定位。保留渲染逻辑，后续可用相同场景对照完整纹理上传与现有局部更新，比较 DMA-BUF 和 Android Surface 同帧画面，再决定排查哪一层。
+
+## 26. 外接键鼠输入
+
+DBY2-W00 通过无线 ADB 同时识别 Logitech Wireless Receiver Mouse 和 B.O.W Keyboard。原 WaylandActivity 只转发方向键和空格，KWin 软件光标和 Android 指针同时可见。参考 DroidDeck 的 SessionActivity 和 GuestKeys，桌面 Surface 使用 PointerIcon.TYPE_NULL。保留 Android 控件的系统光标。物理键盘按设备记录按下状态，将标准扫描码或 Android 键码对应的 evdev 事件发送给已有的 wl_keyboard。KWin 负责布局及下游的修饰键状态。新增滚轮轴、中键和失焦释放处理。
+
+0.15.1-dev 在连接上述设备的平板上通过 PeripheralTest。测试使用 B.O.W 的设备 ID 注入合成事件，检查实际 Qt Quick 窗口收到的结果。实物测试另行记录。
