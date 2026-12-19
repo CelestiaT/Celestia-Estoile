@@ -1,6 +1,6 @@
 # Celestia-Estoile
 
-面向 Snapdragon 888 / Adreno 660 的横屏 Linux 桌面。Android 应用私有目录中运行 Debian Sid ARM64 固定快照、KDE Plasma 6.8.4 和 Wayland，无需 Android root 或 proot。当前调试版 0.20.0-dev。详见 [移植计划](Celestia-Estoile-Plan.md) 和 [M4 迁移与回退](M4-Plan.md#14-m4f-日用桌面)。
+面向 Snapdragon 888 / Adreno 660 的横屏 Linux 桌面。Android 应用私有目录中运行 Debian Sid ARM64 固定快照、KDE Plasma 6.8.4 和 Wayland，无需 Android root 或 proot。当前调试版 0.21.0-dev。详见 [移植计划](Celestia-Estoile-Plan.md) 和 [M4 迁移与回退](M4-Plan.md#14-m4f-日用桌面)。
 
 已迁移设备选择「启动桌面 · Debian Sid · Plasma 6.8.4」。在 Ghostty 中使用 celestia 和 Zsh。APK 不含完整桌面镜像，单独安装 APK 不会自动迁移或部署系统。
 
@@ -26,6 +26,12 @@ sudo apt remove hello
 - **Linux 打开 Android 文件**。为 Estoile 开启「所有文件访问权限」，重新启动 Plasma。在 Dolphin 的位置栏输入 `/sdcard`，或进入侧栏的 Android 书签。Ghostty 中可用 `cd /sdcard/Download`。Android 仍限制其他应用私有目录。开发仓库、可执行文件和依赖 Unix 权限或链接的项目建议放在 HOME。
 - **关闭共享**。在「文件共享」关闭 HOME，或在系统设置撤销所有文件访问权限。先保存并退出桌面。已打开的文件描述符可能仍然有效。切换隐藏文件策略会使旧文档标识失效，需要重新选择。SSH、GPG、常用配置与凭据路径、链接及特殊文件受限。请勿将共享目录当作存放秘密的安全边界。
 - Android 的所有文件权限属于应用 UID，包括共享该身份的 Linux 程序与诊断环境。仅日用桌面配置快捷路径及书签。备份工具只导出 Linux 用户目录与指定系统状态，不备份 Android 公共存储。更多细节见 [M3.5 记录](SHARING.md)。
+
+## 中文输入
+
+日用桌面预装 Fcitx5 和拼音。按 **Ctrl+空格** 切换中英文，输入 `nihao` 后按空格选中「你好」。在应用菜单中打开 Fcitx 5 配置可调整输入法和快捷键。已有的 Fcitx 配置会保留。Plasma Keyboard 仍由 KWin 管理。
+
+部署新 Sid 桌面时，在完成 M4.1 快照配置、更新 APT 索引并退出桌面后，执行 `tools/m4-fcitx-stage.sh "$SERIAL" "$SLOT"` 预装输入法。调试 APK 单独安装不包含这些 Debian 包。详见 [M3.7 部署与验证](M4-Plan.md#m37-拼音预装)。
 
 ## 双向文字剪贴板
 

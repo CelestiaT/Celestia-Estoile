@@ -448,3 +448,24 @@ tools/m4-snapshot-stage.sh "$SERIAL" "$SLOT" "$DEB"
 
 - 主机 ARM64 副本在临时目录使用本地签名镜像。仅在测试进程将实时时钟模拟到 2027-01-01 UTC。独立的默认配置对照组报 expired，归档组更新成功，完成 hello 安装、运行、重装和卸载。更改 InRelease 后 sqv 拒绝签名。脚本级负例覆盖源被改动、索引缺失、内容变化、网络失败、未来日期及新候选过期。
 - DBY2-W00 保持实际系统时间。日用 desktop.75ecdd79 从 m4.5 更新至 m4.6。通过交互式 Ghostty 和 Zsh 在线更新索引、安装 hello 与 KCalc，重启后检查命令及菜单缓存、重装和启动，最后卸载。三轮返回成功。再次核对测试包已移除、无待恢复事务、added 为空，sudo apt check 和 dpkg --audit 通过。备用副本未更新。未来时间下的网络可用性未验证。
+
+## M3.7 拼音预装
+
+对照仓库内 DroidDeck `effe93d04` 的 tools/ime、droiddeck-session、droiddeck-steam-ime 和 docs/testing/chinese-input.md。它把拼音引擎和字典随应用分发，由会话启动独立地址的 IBus，禁用面板，通过 smoke.py 检查候选和提交。Android IME 与 X11 回退另行处理。此项目只需要日用 Wayland 桌面，采用 Sid 原生 Fcitx5 和拼音。保留离线安装、会话托管以及实际文字提交验证。
+
+在 M4.1 桌面、固定快照索引已就绪且无桌面和 APT 会话时执行以下命令。
+
+```sh
+tools/m4-fcitx-stage.sh "$SERIAL" "$SLOT"
+adb -s "$SERIAL" shell am instrument -w org.celestia.estoile/.PinyinTest
+```
+
+desktop/m4-fcitx.lock 来自校验过的 build/k68/sid.xz 和此系统上 apt-get 模拟出的依赖闭包。主机下载、两端核对 SHA256，按 APT 文件名缓存后走现有 sudo apt-get 事务。直接安装 fcitx5、fcitx5-pinyin、Qt 6、GTK 3/4 前端及配置工具，跳过推荐包。已有相同快照索引的用户也可在 Ghostty 中运行以下命令，退出再进入桌面生效。
+
+```sh
+sudo apt-get --no-install-recommends --no-remove install fcitx5 fcitx5-pinyin fcitx5-frontend-qt6 fcitx5-frontend-gtk3 fcitx5-frontend-gtk4 fcitx5-config-qt
+```
+
+KWinSession 检测到受管桌面装有 fcitx5 时，仅为缺少 profile 的用户写入美式键盘与拼音组合。KWin 仍启动 plasma-keyboard，Fcitx5 以前台进程运行，禁用 waylandim 避免争用 KWin 的输入法接口。应用及会话总线激活的程序通过 QT_IM_MODULE 和 GTK_IM_MODULE 加载 fcitx。没有引入 Rime 或 Android 输入法桥接。
+
+DBY2-W00 上的 0.21.0-dev 安装 29 个包，新增约 88.6 MB，未升级或移除已有包。ADB 维护脚本缺少会话 DNS 配置，在线刷新失败，使用已验证的现有快照索引与主机缓存安装。apt check 和 dpkg --audit 通过。两次进入日用桌面，在 Qt Quick TextInput 通过合成按键 Ctrl+空格、nihao、空格、Ctrl+空格、a 得到「你好a」，第二次在息屏后唤醒完成。未验证实体键盘、软键盘和 GTK 应用的用户体验。

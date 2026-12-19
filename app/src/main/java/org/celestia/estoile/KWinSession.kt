@@ -28,6 +28,7 @@ internal class KWinSession(
         quick -> QuickImage.prepare(context)
         else -> File(context.cacheDir, "kwroot")
     }
+    private val fcitx = plasma && PlasmaProfile.managed(root) && File(root, "usr/bin/fcitx5").canExecute()
     private val clientName = when {
         plasma -> "plasmashell"
         quick -> "estoile-quick"
@@ -232,6 +233,12 @@ internal class KWinSession(
             put("XDG_SESSION_TYPE","wayland")
             put("XDG_CURRENT_DESKTOP","KDE")
             put("KDE_SESSION_VERSION","6")
+            // KWin owns the input-method socket for Plasma Keyboard. Desktop
+            // clients and D-Bus activated apps use Fcitx through toolkit modules.
+            if (fcitx && name != "kwin_wayland" && name != "fcitx5") {
+                put("QT_IM_MODULE", "fcitx")
+                put("GTK_IM_MODULE", "fcitx")
+            }
             put("KDE_APPLICATIONS_AS_SCOPE","0")
             put("QT_FORCE_STDERR_LOGGING","1")
             put("KWIN_COMPOSE", if (plasma) "O2" else "Q")
@@ -342,6 +349,25 @@ internal class KWinSession(
         return File(logs, "names.log").readText()
     }
 
+    private fun startFcitx() {
+        runCatching {
+            val profile = File(root, "home/celestia/.config/fcitx5/profile")
+            if (!profile.exists() && File(root, "usr/share/fcitx5/inputmethod/pinyin.conf").isFile) {
+                profile.parentFile!!.mkdirs()
+                val temp = File.createTempFile("initial", ".tmp", profile.parentFile)
+                try {
+                    context.assets.open("fcitx5-profile").use { src ->
+                        temp.outputStream().use { src.copyTo(it) }
+                    }
+                    if (!profile.exists()) check(temp.renameTo(profile))
+                } finally {
+                    temp.delete()
+                }
+            }
+            launch("fcitx5", "-D", "--disable", "waylandim")
+        }.onFailure { android.util.Log.w("Estoile", "Fcitx5 unavailable", it) }
+    }
+
     fun tick() {
         updateScale()
         penError?.let { throw it }
@@ -359,6 +385,7 @@ internal class KWinSession(
                 if (builder.isAlive) return
                 check(builder.exitValue() == 0) { "KDE 菜单索引失败" }
                 if (activities == null) {
+                    if (fcitx) startFcitx()
                     activities = launch("kactivitymanagerd")
                     launch("kded6")
                 }
