@@ -111,6 +111,14 @@ class MainActivity : Activity() {
         if (File(filesDir, "m3/plasma68/.ready").isFile) {
             panel.addView(desktopButton(true))
             panel.addView(android.widget.CheckBox(this).apply {
+                text = "6.8 下次启动使用 Vulkan 绘制 Qt Quick 界面"
+                isChecked = PlasmaProfile.vulkan(context)
+                setOnCheckedChangeListener { _, checked ->
+                    context.getSharedPreferences("plasma", MODE_PRIVATE).edit()
+                        .putBoolean("vulkan68", checked).apply()
+                }
+            })
+            panel.addView(android.widget.CheckBox(this).apply {
                 text = "6.8 下次启动使用 125% 缩放"
                 isChecked = PlasmaProfile.previewScale(context) == 150
                 setOnCheckedChangeListener { _, checked ->

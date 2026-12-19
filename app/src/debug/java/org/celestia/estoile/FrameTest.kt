@@ -19,10 +19,12 @@ import kotlin.math.sin
 /** Run with the tablet unlocked. Samples are taken after submission to the actual Surface. */
 class FrameTest : Instrumentation() {
     private var bitmap = false
+    private var panels = false
     private var stress = false
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         bitmap = arguments?.getString("path") == "bitmap"
+        panels = arguments?.getString("panels") == "yes"
         stress = arguments?.getString("stress") == "yes"
         start()
     }
@@ -53,6 +55,27 @@ class FrameTest : Instrumentation() {
         var scene: File? = null
         val code = try {
             SystemClock.sleep(12000)
+            if (panels) {
+                fun key(code: Int) {
+                    activity.send(7, 0, 0, code)
+                    SystemClock.sleep(70)
+                    activity.send(8, 0, 0, code)
+                    SystemClock.sleep(1000)
+                }
+                repeat(2) { i ->
+                    key(125)
+                    capture("menu$i")
+                    key(1)
+                    activity.onDesktop { it.launch("gdbus", "call", "--session", "--dest", "org.kde.LogoutPrompt",
+                        "--object-path", "/LogoutPrompt", "--method", "org.kde.LogoutPrompt.promptLogout", report = "prompt") }
+                    try {
+                        SystemClock.sleep(2000)
+                        capture("logout$i")
+                    } finally {
+                        key(1)
+                    }
+                }
+            }
             if (stress) {
                 val temp = File.createTempFile("paint", ".qml", File(PlasmaProfile.root(targetContext,true), "tmp"))
                 scene = temp

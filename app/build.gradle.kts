@@ -9,8 +9,8 @@ android {
         applicationId = "org.celestia.estoile"
         minSdk = 28
         targetSdk = 36
-        versionCode = 21
-        versionName = "0.15.3-dev"
+        versionCode = 22
+        versionName = "0.16.0-dev"
         ndk { abiFilters += "arm64-v8a" }
     }
     packaging.jniLibs {

@@ -14,21 +14,26 @@ class PlasmaTest : Instrumentation() {
     private var penTest = false
     private var devices: String? = null
     private var apps = false
+    private var graphics: String? = null
     private var painting = false
     private var scaleTest = false
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         preview = arguments?.getString("preview") == "68"
+        if (preview) graphics = arguments?.getString("graphics")
         penTest = preview && arguments?.getString("pen") == "yes"
         if (preview) devices = arguments?.getString("devices")
         painting = preview && arguments?.getString("apps") == "krita"
         apps = arguments?.getString("apps") == "yes"
         scaleTest = arguments?.getString("scale") == "yes"
+        require(graphics in listOf(null, "opengl", "software", "vulkan"))
         start()
     }
 
     override fun onStart() {
+        if (preview) startActivitySync(android.content.Intent(targetContext, MainActivity::class.java)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
         val result = Bundle()
         try {
             WaylandBridge.exclusive { exercise(result) }
@@ -47,8 +52,10 @@ class PlasmaTest : Instrumentation() {
         if (devices == "yes" || penTest || painting) {
             File(PlasmaProfile.root(targetContext, true), "home/celestia/.config/estoile-input-test.json").delete()
         }
-        KWinSession(targetContext, false, true, w, preview, if (preview && scaleTest) 150 else 120, tracePen = penTest, isolatedInput = devices != null || penTest || painting).use { session ->
+        KWinSession(targetContext, false, true, w, preview, if (preview && scaleTest) 150 else 120, tracePen = penTest, isolatedInput = devices != null || penTest || painting,
+            gpuClients = preview && (graphics?.let { it != "software" } ?: PlasmaProfile.vulkan(targetContext)), graphicsTest = graphics).use { session ->
             session.run { kwin, _ ->
+                if (graphics != null) WaylandBridge.auditFrames(true)
                 var frames = 0
                 var baseline: IntArray? = null
                 val strip = IntArray(1600 * 80)
@@ -85,6 +92,41 @@ class PlasmaTest : Instrumentation() {
                 val names = session.sessionNames()
                 for (service in listOf("org.kde.KWin", "org.kde.plasmashell", "org.kde.ActivityManager", "org.kde.kded6")) {
                     check("\"$service\"" in names) { "Missing $service" }
+                }
+                if (graphics != null) {
+                    fun key(code: Int) {
+                        session.input(7, 0, 0, code, SystemClock.uptimeMillis().toInt())
+                        pump(60)
+                        session.input(8, 0, 0, code, SystemClock.uptimeMillis().toInt())
+                        pump(900)
+                    }
+                    capture("$graphics-base")
+                    repeat(2) { i ->
+                        key(125)
+                        capture("$graphics-menu$i")
+                        key(1)
+                        session.launch("gdbus", "call", "--session", "--dest", "org.kde.LogoutPrompt",
+                            "--object-path", "/LogoutPrompt", "--method", "org.kde.LogoutPrompt.promptLogout", report = "prompt")
+                        try {
+                            pump(1800)
+                            capture("$graphics-logout$i")
+                        } finally {
+                            key(1)
+                        }
+                    }
+                    val late = WaylandBridge.auditFrames(false)
+                    result.putInt("lateFrames", late)
+                    check(late == 0) { "DMA-BUF changed before release in $late frames" }
+                    val renderer = File(dir, "plasmashell.log").readText()
+                    if (graphics == "vulkan") {
+                        check("backend Vulkan" in renderer && "Turnip Adreno (TM) 660" in renderer) { "Unexpected Vulkan device" }
+                    }
+                    // Detect a blank Qt client even when the compositor and cursor work.
+                    val colors = HashSet<Int>()
+                    for (y in 0 until h step 16) for (x in 0 until w step 16) colors.add(bitmap.getPixel(x, y))
+                    check(colors.size > 256) { "Desktop appears blank after closing prompt" }
+                    result.putInt("frames", frames)
+                    return@run
                 }
                 if (devices != null) {
                     val base = "/org/kde/KWin/InputDevice"

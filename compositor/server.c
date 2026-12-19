@@ -1,5 +1,7 @@
 // Single-window protocol probe. Only the Wayland worker calls these functions.
 #include <jni.h>
+#include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 #include <time.h>
 #include "dmabuf.h"
@@ -15,6 +17,14 @@ static Resource *surface, *xdg, *top, *pointer, *touch, *keyboard, *buffer;
 static struct wl_listener gone, in_use;
 static int nested, swap_rb, pixels_updated;
 static jlong transfer_ns;
+// Instrumentation only. Sample the same owned DMA-BUF twice before release.
+static int audit_frames, late_frames;
+JNI(auditFrames)(JNIEnv *e, jobject self, jboolean enable) {
+    int result = late_frames;
+    late_frames = 0;
+    audit_frames = enable;
+    return result;
+}
 static struct wl_event_source *wake;
 static jlong nanos(void) {
     struct timespec t;
@@ -224,6 +234,19 @@ static void commit(ARGS) {
                     wl_client_post_implementation_error(client, "DMA-BUF read failed");
                     return;
                 }
+                if (audit_frames) {
+                    const size_t size = (size_t)width * height * 4;
+                    void *second = malloc(size);
+                    usleep(4000);
+                    if (!second || copy_dma(buffer, second)) {
+                        free(second);
+                        AndroidBitmap_unlockPixels(env, bitmap);
+                        wl_client_post_implementation_error(client, "DMA-BUF verification failed");
+                        return;
+                    }
+                    if (memcmp(out, second, size)) ++late_frames;
+                    free(second);
+                }
             } else {
                 wl_shm_buffer_begin_access(b);
                 const uint32_t *src = wl_shm_buffer_get_data(b);
@@ -362,6 +385,7 @@ JNI(close)(JNIEnv *e, jobject self) {
 }
 JNI(open)(JNIEnv *e, jobject self, jstring path, jint w, jint h, jint fd, jlong device, jint scale120) {
     preferred_scale = scale120;
+    audit_frames = late_frames = 0;
     nested = device != 0; logical_width = w;
     width = w; height = h; keyfd = fd;
     left = width; upper = height; right = lower = 0;

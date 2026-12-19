@@ -42,6 +42,7 @@ internal object WaylandBridge {
     external fun updatedPixels(): Int
     external fun transferNs(): Long
     external fun swapChannels(): Int
+    external fun auditFrames(enable: Boolean): Int
     external fun bufferType(): Int
     external fun release(): Int
     external fun close(): Int

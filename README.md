@@ -1,6 +1,6 @@
 # Celestia-Estoile
 
-面向 Snapdragon 888 / Adreno 660 的横屏 Debian 13 桌面移植。当前版本 0.14.0-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制、DMA-BUF 跨进程传递、Turnip 直接渲染到 Android HardwareBuffer、Wayland 单窗口输入、linux-dmabuf 连续呈现、Zink 桌面 OpenGL 窗口、嵌套 KWin 6 和 Qt Quick 中文窗口。现已在应用私有目录运行 Plasma 6 Wayland 桌面并从启动器打开「天光」。详见 [移植计划](Celestia-Estoile-Plan.md)。
+面向 Snapdragon 888 / Adreno 660 的横屏 Debian 13 桌面移植。当前版本 0.16.0-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制、DMA-BUF 跨进程传递、Turnip 直接渲染到 Android HardwareBuffer、Wayland 单窗口输入、linux-dmabuf 连续呈现、Zink 桌面 OpenGL 窗口、嵌套 KWin 6 和 Qt Quick 中文窗口。现已在应用私有目录运行 Plasma 6 Wayland 桌面并从启动器打开「天光」。详见 [移植计划](Celestia-Estoile-Plan.md)。
 
 当前进度见 [M3 Plasma 6 桌面实施计划](Celestia-Estoile-Plan.md#15-m3-plasma-6-桌面实施计划)。
 
@@ -284,7 +284,8 @@ adb -s "$SERIAL" shell am instrument -w -e preview 68 org.celestia.estoile/.Plas
 
 - 实验目录为 `files/m3/plasma68`，使用独立的 home、D-Bus 和 Wayland 套接字。日志在 `cache/plasma68`。这是基于 trixie-slim 展开 sid 和 experimental 软件包的运行时快照，dpkg 数据库只反映底包，请勿在其中用 APT 升级。终端和原桌面的软件源保持不变。
 - `desktop/plasma68.lock` 固定 arm64 软件包的 SHA256 与镜像路径。维护者可用 `tools/resolve-plasma68.sh` 在主机 QEMU 下重新解析签名索引，输出完整清单 `build/k68/plasma.lock` 和增量清单 `build/k68/apps.lock`。滚动仓库可能移除旧包，需保留已验证的 `build/k68/debs` 缓存。更新 KWin 时检查 `compositor/kgsl68.c` 依赖的 C++ 符号。
-- 已接入 M-Pencil 数位笔事件和日用应用。KWin 使用 Zink / Turnip，将单个线性 DMA-BUF 的变化区域上传到 Android GLES 纹理。EGL 初始化失败时回退到 Bitmap。宿主仅支持全尺寸主图层与固定横屏，不支持指针锁定、叠加层和 GPU 热插拔。
+- 0.16.0-dev 默认通过 Qt Quick Vulkan 和 Turnip 绘制 Plasma 6.8 客户端。若出现兼容问题，在启动页取消勾选「6.8 下次启动使用 Vulkan 绘制 Qt Quick 界面」，重新进入桌面即可恢复客户端软件绘制。KWin 仍以 OpenGL 经 Zink / Turnip 合成，Plasma Keyboard 保留软件绘制。各应用独立选择的图形后端不由此选项统一控制。
+- KWin 完成绘制后，宿主将线性 DMA-BUF 的变化区域上传到 Android GLES 纹理。EGL 初始化失败时回退到 Bitmap。宿主仅支持全尺寸主图层与固定横屏，不支持叠加层和 GPU 热插拔。详见 [DroidDeck 对照、同步诊断及复测](RENDERING.md)。
 - 在上面的测试命令中加 `-e scale yes` 可单独以 125% 启动，移动指针并滚动系统设置，不改启动器偏好。测试会重启应用。固定背景采样只检查 KWin 输出，最终显示还需观察 Android 屏幕。
 
 ### 在 Android Surface 上测量 6.8

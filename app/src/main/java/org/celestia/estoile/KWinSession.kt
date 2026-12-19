@@ -20,7 +20,9 @@ internal class KWinSession(
     private val preview: Boolean = false,
     private val previewScale: Int = if (preview) PlasmaProfile.previewScale(context) else 120,
     private val tracePen: Boolean = !plasma,
-    isolatedInput: Boolean = false
+    isolatedInput: Boolean = false,
+    private val gpuClients: Boolean = preview && PlasmaProfile.vulkan(context),
+    private val graphicsTest: String? = null
 ) : AutoCloseable {
     private val root = when {
         plasma -> PlasmaProfile.root(context, preview)
@@ -212,12 +214,25 @@ internal class KWinSession(
                 put("ESTOILE_MM_W", (metrics.widthPixels * 25.4 / metrics.xdpi).toString())
                 put("ESTOILE_MM_H", (metrics.heightPixels * 25.4 / metrics.ydpi).toString())
                 put("KWIN_RENDER_NODES", "/dev/kgsl-3d0")
+                put("GALLIUM_THREAD", "0")
+            } else if (name == "kwin_wayland") put("LD_PRELOAD", getValue("LD_PRELOAD") + ":$lib/libestoile-pen.so")
+            // Ordinary GL clients (including Ghostty) must keep Mesa's own
+            // selection. Forcing Zink there can produce transparent windows.
+            if (preview && (name == "kwin_wayland" || graphicsTest == "opengl")) {
                 put("MESA_LOADER_DRIVER_OVERRIDE", "zink")
                 put("GALLIUM_DRIVER", "zink")
                 put("LIBGL_KOPPER_DRI2", "true")
-                put("GALLIUM_THREAD", "0")
+            }
+            if (preview && (name == "kwin_wayland" || gpuClients)) {
                 put("VK_DRIVER_FILES", "/usr/lib/turnip.json")
-            } else if (name == "kwin_wayland") put("LD_PRELOAD", getValue("LD_PRELOAD") + ":$lib/libestoile-pen.so")
+                put("VK_ICD_FILENAMES", "/usr/lib/turnip.json")
+            }
+            // KWin creates Plasma Keyboard from its own startup environment.
+            // Keep the known-good keyboard backend independent of Qt app policy.
+            // KWin's compositor itself still uses OpenGL (O2).
+            val acceleratedQt = preview && gpuClients && name != "kwin_wayland"
+            if (acceleratedQt && graphicsTest != "opengl") put("QSG_RHI_BACKEND", "vulkan")
+            if (graphicsTest != null) put("QSG_INFO", "1")
             put("DDNATV_REAL_EXE", exe.path)
             put("DBUS_SESSION_BUS_ADDRESS","unix:path=/run/estoile/bus")
             put("XDG_RUNTIME_DIR","/run/estoile")
@@ -229,7 +244,7 @@ internal class KWinSession(
             put("KWIN_COMPOSE", if (preview) "O2" else "Q")
             put("KWIN_USE_OVERLAYS","0")
             put("KWIN_FORCE_SW_CURSOR","1")
-            put("QT_QUICK_BACKEND","software")
+            if (!acceleratedQt) put("QT_QUICK_BACKEND","software")
             // The bus must also give activated services the inner display.
             put("WAYLAND_DISPLAY", if (name == "kwin_wayland") "wayland-0" else "wayland-1")
             if (plasma) {
@@ -242,7 +257,7 @@ internal class KWinSession(
                 put("XDG_SESSION_DESKTOP", "KDE")
                 put("DESKTOP_SESSION", "plasma")
                 put("XCURSOR_THEME", "breeze_cursors")
-                put("QT_WAYLAND_DISABLE_HW_INTEGRATION", "1")
+                if (!acceleratedQt) put("QT_WAYLAND_DISABLE_HW_INTEGRATION", "1")
                 put("KDE_FORK_SLAVES", "1")
                 if (name != "kwin_wayland") {
                     put("QT_QPA_PLATFORM", "wayland")

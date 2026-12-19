@@ -11,6 +11,9 @@ internal object PlasmaProfile {
         context.getSharedPreferences("plasma", Context.MODE_PRIVATE).getInt("width", DEFAULT_WIDTH)
             .takeIf { it in widths } ?: DEFAULT_WIDTH
 
+    fun vulkan(context: Context): Boolean =
+        context.getSharedPreferences("plasma", Context.MODE_PRIVATE).getBoolean("vulkan68", true)
+
     fun previewScale(context: Context): Int =
         if (context.getSharedPreferences("plasma", Context.MODE_PRIVATE).getBoolean("large68", false)) 150 else 120
 

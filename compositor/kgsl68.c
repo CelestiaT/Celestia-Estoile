@@ -22,3 +22,14 @@ int udev_monitor_get_fd(void *m) { return idle_fd; }
 int udev_monitor_enable_receiving(void *m) { return 0; }
 int udev_monitor_filter_add_match_subsystem_devtype(void *m,const char *s,const char *t) { return 0; }
 void *udev_monitor_unref(void *m) { return 0; }
+
+// KWin 6.8's WaylandEglLayer flushes before submitting a linear DMA-BUF.
+// Its release fence stays in the swapchain. The outer CPU reader on KGSL
+// has no acquire fence and DMA_BUF_IOCTL_SYNC alone did not order these
+// writes. Complete them here in the producer's GL context. This shim is
+// loaded with ld.so --preload only in the nested KWin process.
+extern void (*epoxy_glFinish)(void);
+static void finish_before_handoff(void) {
+    epoxy_glFinish();
+}
+void (*epoxy_glFlush)(void) = finish_before_handoff;

@@ -1,0 +1,53 @@
+# Adreno 660 桌面渲染对照
+
+以本仓库 DroidDeck effe93d04 为主，和 ../DroidDeck d7898360e 交叉检查。前者固定 KWin 6.8.4，与当前实验桌面一致。后者为 6.8.2。两版的 OpenGL 会话策略一致。
+
+| 环节 | DroidDeck 的参考入口和实现 | Estoile 0.15.3 及判断 |
+|---|---|---|
+| 启动和 GPU 选择 | tools/linuxfs/overlay/usr/local/bin/droiddeck-session 选择 ICD，tools/linuxfs/desktop/droiddeck-desktop 根据模式走软件或 OpenGL，dbus-run-session 经 startplasma-wayland 分发环境 | KWinSession.kt 单独启动 D-Bus、KWin 和客户端。只给 KWin 指定 Turnip ICD，不能从合成器的 renderer 推断客户端加速 |
+| Qt Quick | OpenGL 模式取消强制软件，桌面继承 Zink、Kopper，只有 KWin 包装脚本指定 GALLIUM_THREAD=0 | 所有进程固定软件 Qt Quick，禁用 Qt Wayland 硬件集成。先对比相同桌面不同后端，检查 plasmashell 的实际渲染器及注销确认窗口 |
+| 嵌套输出 | tools/desktop-kde/patches/0001 处理缩放，0002 在设备匹配失败时使用唯一显式节点，0003 转发滚动来源 | compositor/kgsl68.c 单 GPU 设备匹配，nested68.h 和 KWinSession 按逻辑尺寸适配缩放。保留已验证的几何和输入行为，检查 125% |
+| 帧生产 | 同版 KWin Wayland EGL 后端 glFlush，交换链保留 releaseFence，按 buffer age 维护 damage | 输出为线性 DMA-BUF。glFlush 不保证执行完毕，需检查提交后像素是否仍在变化 |
+| 交接和显示 | app/src/main/cpp/waylandcomp/src 下 wl_dmabuf.c 协商格式，vk_present.c 导入或中转，区分生产者同步和消费结束，sc_layer.c 与 ahb_swapchain.c 管理可用路径的 fence 和回收 | compositor/server.c、dmabuf.c 通过 DMA_BUF_IOCTL_SYNC 包围 CPU 读取，更新常驻 GLES 纹理再释放。PoolDisplay.kt 显示，EGL 初始化失败退回 Bitmap。目标系统未暴露直接导入扩展，不能照搬 Vulkan 导入假设。需区分上游画错和局部上传残留 |
+| 验收 | 对照完整会话和显示出口 | 分别观察整帧 Bitmap 和 Android 实际 Surface。比较菜单、注销确认、固定背景、缩放、启动和帧时间。注销仅显示确认页并取消 |
+
+## 0.16.0-dev 实验
+
+设备为 DBY2-W00，1920 × 1200，Linux ICD 使用 tools/prepare-gpu.sh 固定的 DD-Turnip 0.3.4。参考 DroidDeck 把 ICD 选择扩展到整个会话，OpenGL 的强制驱动配置按下文实测收窄。KWin 私有预加载仍限于 kwin_wayland。测试应用通过各自的 D-Bus 和 Wayland 套接字启动。
+
+| 客户端路径 | 真机结果 |
+|---|---|
+| 原 Qt Quick software | 两次整帧检查内容可见，无法排除局部更新的残留 |
+| Qt Quick OpenGL → Zink → Turnip | 日志确认 Mesa 26.3.2 OpenGL 4.6，但两次启动均出现黑色客户端。单独设置 LIBGL_KOPPER_DISABLE=true 也未解决 |
+| Qt Quick Vulkan → Turnip | Qt 日志报告 Vulkan 1.3.363、Turnip Adreno (TM) 660。菜单图标、背景和注销确认可见。另测 MESA_VK_WSI_DEBUG=sw 画面也可见，正常启动不设置这个选项 |
+
+KWin 6.8.4 源码 src/backends/wayland/wayland_backend.cpp 的 supportedCompositors 只添加 OpenGL。Qt Quick Vulkan 仅用于内层客户端。KWin 自身继续通过 Zink 使用 Turnip。由 KWin 启动的 Plasma Keyboard 保留旧版软件 Qt Quick 配置。Krita 的画布首选项不变。主界面可取消勾选 Vulkan，下一次会话恢复软件 Qt Quick。6.3.6 不参与变更。
+
+## 交接与验证
+
+KWin 的 src/backends/wayland/wayland_egl_backend.cpp 在 endFrame 里 glFlush 后将 fence 交给自己的交换链。外层并未拿到生产者 fence。测试在 wl_buffer.release 前，对同一个 DMA-BUF 分两次执行完整同步和复制，间隔 4 ms。同步修复前 Vulkan 组 79 帧里有 3 帧发生变化。在 Android Surface 两次实际打开注销确认页，第二次出现横向壁纸残留。由此可知只更换 Qt 客户端后端无法解决该问题。
+
+compositor/kgsl68.c 在嵌套 KWin 进程内将 libepoxy 的 glFlush 分发指针替换为调用 glFinish 的函数。实际会等待该进程里所有走此入口的 GL 刷新，可能增加重负载延迟。此方案依赖当前 libepoxy ABI。下一次升级 KWin 或 Mesa 时检查符号并重复测试。长期可让生产者传递显式完成 fence，以恢复更多并行度。常规显示不进行诊断双读，不增加固定睡眠。
+
+修复后相同测试先后为 0/76 和 0/78。一次 Android Surface 复测中两轮菜单和注销画面均无可见残留。相同的 6 秒指针移动负载下，同步前后分别提交 348 和 355 帧，间隔 P95 为 23.89 和 20.40 ms，均无超过 33.33 ms 的间隔。单轮数据用于检查明显退化，不能证明吞吐提升。
+
+## 复测命令
+
+保存工作并退出桌面，保持屏幕解锁。按实际 adb devices 设置 SERIAL。以下测试会重启应用。确认页只调用 promptLogout，随后发送 Esc。
+
+```sh
+adb -s "$SERIAL" shell am instrument -w -e preview 68 -e graphics vulkan org.celestia.estoile/.PlasmaTest
+adb -s "$SERIAL" shell am instrument -w -e panels yes org.celestia.estoile/.FrameTest
+adb -s "$SERIAL" shell am instrument -w -e preview 68 -e scale yes org.celestia.estoile/.PlasmaTest
+adb -s "$SERIAL" shell am instrument -w -e stress yes org.celestia.estoile/.FrameTest
+```
+
+graphics 也接受 software、opengl。检查 lateFrames 和渲染器日志，手动比较应用私有 cache/plasma68 目录里的 vulkan-menu0.png、vulkan-logout0.png 与 texture-menu0.png、texture-logout0.png 等两轮截图。空白桌面检查仅为粗筛，不能识别局部破图。
+
+最终构建还进行了 125% 缩放测试，32 个指针移动采样的固定背景变化 0 次。菜单、设置和 Plasma Keyboard 可见。1920 × 1200 全屏 Qt Quick 颜色动画在 6 秒内提交 349 帧，每帧更新 2,304,000 像素，提交间隔 P95 为 21.90 ms，传输 P95 为 8.81 ms。保留的纹理上传仍有带宽成本。
+
+## 应用兼容性
+
+将 DroidDeck 的 Zink 和 Kopper 覆盖同步到所有进程时，Ghostty 只绘制边框，Krita 在 45 秒截图里仍停留在启动图。最终只向 KWin 强制指定 Zink 和 Kopper。Qt Quick 通过 Vulkan 选择 Turnip，普通 OpenGL 应用保留 Mesa 的自动选择。重新通过 kioclient 打开 KWrite、Dolphin、Gwenview、Ghostty、Firefox ESR 和 Krita，逐张检查输出，六个应用均显示内容。Ghostty 执行 pwd 正常，日志显示 DMA-BUF 导出失败后使用 CPU 呈现。Krita 验证到起始页，未启用 OpenGL 画布。其脚本日志仍提示缺少 PyQt5。
+
+最终 APK SHA256 为 `795390770cd7bd8701aa794ac1cbe3d61ed088c80fd503813a3d82656c0bd48c`。缩小强制 Zink 范围后，Vulkan 双读检查再次为 0/78，Surface 两轮菜单和注销页正常。指针测试提交 357 帧，间隔 P95 为 18.63 ms，Surface 重建前后 PixelCopy 图像逐像素相同。
