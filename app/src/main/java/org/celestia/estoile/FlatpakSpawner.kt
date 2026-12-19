@@ -6,6 +6,8 @@ import android.net.LocalServerSocket
 import android.net.LocalSocket
 import android.os.Process
 import android.system.Os
+import android.system.OsConstants
+import android.system.StructPollfd
 import android.util.Base64
 import android.util.Log
 import org.json.JSONObject
@@ -371,7 +373,17 @@ internal class FlatpakSpawner(private val context: Context, private val desktop:
             .also { b -> b.environment().apply { clear(); putAll(native.second) } }.start()
         try {
             Thread({
-                runCatching { client.inputStream.read() }
+                // On API 31 a reset during LocalSocket.read can abort the VM
+                // in JNI. The request is complete, so only poll for shutdown.
+                runCatching {
+                    val watch = StructPollfd().apply {
+                        fd = client.fileDescriptor
+                        events = OsConstants.POLLIN.toShort()
+                    }
+                    while (!closed && process.isAlive && Os.poll(arrayOf(watch), 500) == 0) {
+                        // Keep the wait bounded when a child exits before its peer.
+                    }
+                }
                 if (process.isAlive) process.destroyForcibly()
             }, "flatpak-disconnect").start()
             frame(out, 'P', byteArrayOf())

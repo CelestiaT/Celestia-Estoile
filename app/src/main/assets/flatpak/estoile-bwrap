@@ -355,6 +355,23 @@ def run_by_app(s):
     argv = list(s.command)
     if s.argv0:
         argv[0] = s.argv0
+    # NativeGuest resolves the interpreter script to its checkout name.
+    # WPS dispatches on the original symlink basename ($0). Keep arguments
+    # separate from the fixed shell program, including document paths.
+    entry = os.path.basename(argv[0])
+    if (s.env.get("FLATPAK_ID") == "cn.wps.wps_365"
+            and entry in ("wps", "et", "wpp", "wpspdf", "misc")
+            and argv[0] in (entry, "/app/bin/" + entry)):
+        for op in ops:
+            if op["t"] != "bind" or op["dest"] != "/app":
+                continue
+            path = os.path.join(op["src"], "bin", entry)
+            if os.path.islink(path) and os.path.isfile(os.path.join(op["src"], "bin", "wps_runner")):
+                argv = ["/usr/bin/bash", "-c", '. /app/bin/wps_runner',
+                        "/app/bin/" + entry, *argv[1:]]
+                if s.env.get("DISPLAY") and not s.env.get("WAYLAND_DISPLAY"):
+                    s.env.update(QT_QPA_PLATFORM="xcb", QT_X11_NO_MITSHM="1")
+            break
     request = {"argv": argv, "env": s.env, "cwd": s.cwd or "/", "ops": ops}
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
@@ -381,8 +398,13 @@ def run_by_app(s):
         if kind == b"P":
             report_pid(s, os.getpid())
         elif kind == b"O":
-            out.write(payload)
-            out.flush()
+            try:
+                out.write(payload)
+                out.flush()
+            except BrokenPipeError:
+                # Do not flush a second time at interpreter shutdown.
+                sock.close()
+                os._exit(128 + signal.SIGPIPE)
         elif kind == b"E":
             sys.stderr.write("bwrap: %s\n" % payload.decode("utf-8", "replace"))
         elif kind == b"X":

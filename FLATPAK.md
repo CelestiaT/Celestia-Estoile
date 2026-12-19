@@ -45,4 +45,23 @@ tools/m4-preload.sh "$SERIAL" "$SLOT" flatpak
 
 DBY2-W00 独立测试槽实测 Flatpak 1.18.6、GNOME 50、Flatseal 2.4.1。测试安装加 --no-related 控制下载量。Ghostty 中卸载、重新安装、检查更新、启动通过，远端没有可用更新。重启后从菜单打开并切换网络权限，flatpak override --user --show 能读回 shared=network，恢复原值后卸载。测试应用不加入日用预装。
 
-2026-12-19 从目标设备查询 Flathub。com.wps.Office 没有 aarch64 引用，cn.wps.wps_365 有 aarch64/stable，使用 Freedesktop 26.08、X11 和约 798 MB 的额外 deb。仅核对元数据，尚未验证安装和编辑。
+## 0.26.0-dev 的 XWayland 与 WPS 365
+
+参考上述 DroidDeck 版本的 droiddeck-desktop、droiddeck-session、droiddeck-flatpak-run、droiddeck-bwrap 和 desktop-kde 构建路径。DroidDeck 使用 startplasma-wayland，让 kwin_wayland_wrapper 准备显示和监听描述符。Estoile 直接启动 KWin，需要保留既有的 Adreno 660、手写笔和嵌套 Wayland 入口。按 KWin 6.8.4 的 kwin_wrapper.cpp、main_wayland.cpp 和 xwaylandlauncher.cpp 补齐交接。
+
+当受管理的桌面有 /usr/bin/Xwayland 时，x11-launch 在载入 NativeGuest 前绑定抽象和文件套接字，交给 KWin 按需启动和管理 Xwayland。每次会话使用新的显示号和私有 Xauthority，关闭 TCP。Xwayland 使用共享内存，未验证 X11 硬件加速。会话结束时清理凭据和本次监听路径。Wayland 应用继续使用原有图形路径。
+
+在桌面终端运行 python3 tests/x11-session.py 可验证 Xlib 连接、KWin 窗口管理器属性和无凭据拒绝。使用 QT_QPA_PLATFORM=xcb kwrite 验证实际窗口。在独立测试槽中执行以下命令，另外从 Plasma 菜单打开 WPS Office。
+
+```sh
+flatpak install --user --no-related flathub cn.wps.wps_365
+bash tests/wps-session.sh
+```
+
+2026-12-19，DBY2-W00，Flathub aarch64/stable，提交 a99622b91a2f086d43971afe6c27b5b774d70d0ab0ac6802e40f6dcbdd17e57c。Freedesktop 26.08 和约 798 MB 的额外 deb 安装成功。入口 wps 是指向 wps_runner 的绝对链接。按应用 ID 和入口名限定兼容处理，在 Bash 中保留原始 $0 和文档参数，避免找不到 wps 或分派到错误组件。
+
+菜单启动后出现 wpsoffice 和 promecefpluginhost 进程，未出现可操作的编辑窗口。厂商脚本会返回 0。分别从调试终端和 Ghostty 直接运行 office6/wps /prometheus，在 libkccservice.so +0xe7a98 捕获 SIGSEGV，退出码 139。尚未确定崩溃根因，不能据此判断其他版本。WPS 仅在测试槽安装。
+
+本轮设备回归通过 X11 鉴权及拒绝无凭据连接。测试槽中强制 KWrite 使用 xcb，打开临时文档，通过 ADB 输入 X11input，点保存后从磁盘读回相同内容。Ghostty 中短管道断开后下一条 Flatpak 命令成功。日用槽冷启动后重新验证窗口管理器属性和鉴权。外接键鼠体验、X11 中文输入和图形性能未实测。
+
+本地 tests/x11-launch.py 需要允许 Linux 抽象 Unix 套接字，通过人为占用初始化路径验证失败回退及资源所有权，随后检查三个监听描述符均传给新进程。只验证交接，不启动真实 KWin。

@@ -29,6 +29,7 @@ guest-gcc -shared -fPIC -O2 -ffreestanding -fno-builtin -fno-stack-protector \
   runtime/exec/ddexec.c -o "$out/jniLibs/arm64-v8a/libddexec.so"
 bash runtime/nativeguest/build.sh "$tmp/usr/lib/libddnatv-hook.so" guest-gcc
 guest-gcc -shared -fPIC -O2 -fno-delete-null-pointer-checks -Wl,-z,max-page-size=16384 runtime/flatpak.c -ldl -o "$out/assets/estoile-flatpak.so"
+guest-gcc -O2 -Wall -Werror -Wl,-z,max-page-size=16384 runtime/x11-launch.c -o "$out/assets/x11-launch"
 guest-gcc -O2 -Wall -pthread -Wl,-z,max-page-size=16384 runtime/probe.c -o "$tmp/usr/bin/estoile-probe"
 cp "$tmp/usr/lib/libddnatv-hook.so" "$out/assets/libddnatv-hook.so"
 python3 tools/pack.py "$tmp" "$out/assets/trixie.zip"

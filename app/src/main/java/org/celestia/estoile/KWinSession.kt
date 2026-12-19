@@ -30,6 +30,7 @@ internal class KWinSession(
     }
     private val height = if (plasma) PlasmaProfile.height(context, width) else width * 5 / 8
     private var flatpak: FlatpakSpawner? = null
+    private var x11: X11Session? = null
     private val fcitx = plasma && PlasmaProfile.managed(root) && File(root, "usr/bin/fcitx5").canExecute()
     private val clientName = when {
         plasma -> "plasmashell"
@@ -243,6 +244,7 @@ internal class KWinSession(
             if (fcitx && name != "kwin_wayland" && name != "fcitx5") {
                 put("QT_IM_MODULE", "fcitx")
                 put("GTK_IM_MODULE", "fcitx")
+                put("XMODIFIERS", "@im=fcitx")
             }
             put("KDE_APPLICATIONS_AS_SCOPE","0")
             put("QT_FORCE_STDERR_LOGGING","1")
@@ -284,6 +286,7 @@ internal class KWinSession(
             }
             if (name == "estoile-target") put("ESTOILE_NESTED","1")
         }
+        x11?.configure(pb, name)
         return pb.start().also {
             children.add(it)
             if (name == "kwin_wayland") startWriter(it) else if (name != "estoile-clipboard") it.outputStream.close()
@@ -323,6 +326,10 @@ internal class KWinSession(
 
     fun run(render: (Process, File) -> Unit) {
         prepare()
+        if (plasma && PlasmaProfile.managed(root) && File(root, "usr/bin/Xwayland").canExecute()) {
+            x11 = runCatching { X11Session(context, root) }
+                .onFailure { android.util.Log.w("Estoile", "X11 unavailable", it) }.getOrNull()
+        }
         runCatching { prepareFlatpak() }.onFailure { android.util.Log.e("Estoile", "Flatpak unavailable", it) }
         if (plasma && PlasmaProfile.managed(root) && root.name == DesktopSlots.daily(context)) {
             runCatching {
@@ -504,6 +511,8 @@ internal class KWinSession(
         writer?.join(500)
         writer = null
         children.clear()
+        x11?.close()
+        x11 = null
         listOf("bus","wayland-1").forEach { File(run,it).delete() }
     }
 }

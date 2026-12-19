@@ -1,0 +1,4 @@
+#!/bin/sh
+# Rootless KWin uses Wayland buffers. Avoid inheriting its Adreno EGL policy.
+unset MESA_LOADER_DRIVER_OVERRIDE GALLIUM_DRIVER LIBGL_KOPPER_DRI2 VK_ICD_FILENAMES VK_DRIVER_FILES
+exec /usr/bin/Xwayland "$@" -shm -nolisten tcp
