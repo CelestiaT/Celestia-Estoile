@@ -2,10 +2,12 @@
 
 设计基线为本地 DroidDeck 提交 `effe93d04`。独立应用和构建入口位于工作区根目录，保留 DroidDeck 目录供源码对照。实测结果见文末及 README。
 
+**当前排期（2026-12-19）** 先执行 [M4 统一 Linux 系统与软件包管理](M4-Plan.md)，再回到 M3 的文件共享、双向剪贴板、中文输入和全屏等任务。仅维护 Plasma 6.8。6.3 进入清退，独立终端保留到 M5 收尾。下文早期阶段记录供追溯，新排期和发行基线决策以 M4 方案为准。
+
 ## 1. 产品范围
 
 - 仅支持 Snapdragon 888（SM8350 / lahaina）与 Adreno 660、Android arm64-v8a、单屏横向使用。建议允许两个横屏方向。系统版本支持范围等目标机 ROM 确认后确定。
-- 普通应用权限启动一个 Debian 13 arm64 KDE Plasma 6 Wayland 会话。以无需 root、无需 PRoot 为发布条件，包含首次安装、终端、APT、恢复与更新。
+- 普通应用权限启动一个 Debian arm64 KDE Plasma 6.8 Wayland 会话。Debian 13 是原定基线，变更须先完成 M4b 评估并确认。以无需 root、无需 PRoot 为发布条件，包含首次安装、终端、APT、恢复与更新。
 - 用户打开应用后直接进入桌面。首次启动显示安装进度，后续提供恢复桌面、退出会话、诊断与数据导出。Android 负责 Wi-Fi、蓝牙、设备配对与系统权限。
 - 仅处理触屏、外接键鼠和手写笔。保留 Android 软键盘、中文输入、文本剪贴板、声音和用户授权的文件交换。
 - 不分发 Steam、游戏商店、手柄、游戏模式、XR、串流、插帧、Wine、Proton、DXVK、VKD3D、FEX、Box64、x86 根文件系统及游戏配置。也不提供相关下载器。用户自行安装的软件不纳入首版兼容承诺。
@@ -13,7 +15,7 @@
 
 ## 2. 基线选择与架构
 
-推荐 Debian 13 Trixie。官方提供 [plasma-desktop](https://packages.debian.org/trixie/plasma-desktop)、[kwin-wayland](https://packages.debian.org/trixie/kwin-wayland) 6.3.6 和 [glibc 2.41](https://packages.debian.org/trixie/libc6)。[Devuan 发布表](https://www.devuan.org/os/releases) 将 Debian 13 对应到 Devuan 6 Excalibur。会话不引导完整发行版，保留 Debian 软件包所需的 systemd 库，单独启动 D-Bus 和必要服务。只维护一个基础发行版。
+初始验证基线为 Debian 13 Trixie。官方提供 [plasma-desktop](https://packages.debian.org/trixie/plasma-desktop)、[kwin-wayland](https://packages.debian.org/trixie/kwin-wayland) 6.3.6 和 [glibc 2.41](https://packages.debian.org/trixie/libc6)。[Devuan 发布表](https://www.devuan.org/os/releases) 将 Debian 13 对应到 Devuan 6 Excalibur。会话不引导完整发行版，保留 Debian 软件包所需的 systemd 库，单独启动 D-Bus 和必要服务。只维护一个基础发行版。
 
 建议分为四个交付单元。
 
@@ -73,11 +75,13 @@
 | M0 目标机基线 | 记录机型、ROM、API、内核、页大小、内存、屏幕、GPU、笔事件。确认真实目标机可用，明确压感是否首版必需 |
 | M1 免 PRoot 终端 | 在应用 UID 下，从无 PRoot 的安装环境启动 true、env -i、bash、脚本和子进程。验证 DNS、TLS、APT 安装与卸载、普通用户和模拟 root |
 | M2 图形原型 | 依次验证软件渲染窗口、Turnip 枚举、Vulkan 绘制与呈现、Zink、嵌套 KWin。记录实际渲染器和恢复结果，排除 llvmpipe 意外回退 |
-| M3 桌面闭环 | 直接进入 Plasma，打开 Dolphin、Ghostty、KWrite 和 Firefox ESR，中文输入、复制粘贴、文件保存、音频输出、注销和再启动通过 |
-| M4 交互和稳定性 | 三类输入实测，建议连续 10 次冷启动、20 次切后台恢复、30 分钟持续操作，记录失败日志和资源曲线 |
+| M3 已验证基线 | 6.8.4 桌面、应用、触控、数位笔、键鼠和 Vulkan 通过阶段验证，详见 [渲染记录](RENDERING.md) |
+| M4 统一系统与 APT | 完整 dpkg、桌面内安装与卸载、核心包保护、统一 HOME、升级与回退。详见 [M4 验收表](M4-Plan.md) |
+| M3 后续桌面闭环 | 直接进入 Plasma，打开 Dolphin、Ghostty、KWrite 和 Firefox ESR，中文输入、复制粘贴、文件保存、音频输出、注销和再启动通过 |
+| M3 后续交互和稳定性 | 三类输入实测，建议连续 10 次冷启动、20 次切后台恢复、30 分钟持续操作，记录失败日志和资源曲线 |
 | M5 可分发版本 | 新装、离线复启、升级失败恢复、用户目录保留、授权文件交换、依赖清单、许可证与对应源码完整 |
 
-优先投入 M0 至 M2。如果原生 glibc 启动、KGSL 呈现或必需的笔能力未通过，先定位对应层，再决定后续桌面投入。所有阈值均为建议验收值，未代表现有性能。
+M0 至 M2 为已完成的早期验证。如果原生 glibc 启动、KGSL 呈现或必需的笔能力未通过，先定位对应层，再决定后续桌面投入。所有阈值均为建议验收值，未代表现有性能。
 
 ## 5. 从 M1 进入 M2 的实施顺序
 

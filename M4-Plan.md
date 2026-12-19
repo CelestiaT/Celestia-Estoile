@@ -1,0 +1,127 @@
+# M4 · 统一 Linux 系统与软件包管理
+
+2026-12-19，基于 Celestia-Estoile `56c2c93`、DroidDeck `effe93d04`，交叉检查相邻工作树 `d7898360e`。本文是实施前方案。只读盘点已完成，安装、迁移、清理均未执行。
+
+## 1. 已确定的目标
+
+- 先完成 M4，再恢复 Android 文件共享、双向剪贴板、中文输入、沉浸全屏、音频与长期稳定性工作。保留现有触控、键鼠、手写笔、应用键盘和 Plasma Keyboard 行为。
+- 面向 Snapdragon 888 / Adreno 660、横屏、ARM64、免 Android root、免 PRoot。只维护 Plasma 6.8 桌面，首个候选以 6.8.4 为兼容目标。移除 6.3 桌面。收尾时淘汰独立 Debian 13 终端及其单独文件系统。
+- 用户在 Ghostty 的 celestia/Zsh 会话直接运行 `sudo apt update`、`sudo apt install 包名`、`sudo apt remove 包名`，安装后能从同一桌面启动应用，重新打开桌面后仍可用。KWrite 保留为默认编辑器。常规安装无需电脑、ADB 或重装 APK。
+- 只有一个活动系统和一个普通用户家目录。升级时允许离线候选和上一个可恢复版本。恢复工具不提供第二套日常发行版。M4 首版支持 APT 命令行，不承诺 Discover、Snap、Flatpak、容器、systemd 系统会话或任意第三方仓库。
+
+## 2. 现场证据与故障边界
+
+| 环境 | 平板盘点 | 处理 |
+|---|---|---|
+| Plasma 6.8 | `files/m3/plasma68` 约 3.62 GiB，含约 311 MiB 的 home。dpkg 仅 78 条记录 | 保留为迁移来源和第一次切换的回退点。禁止用它试升级 |
+| Plasma 6.3 | `files/m3/plasma-v1` 链接到 `plasma-v1.installing`，目标约 2.24 GiB，含约 70 MiB 的 home。dpkg 885 条记录 | 先下线入口和旧安装链，导出资料后独立清理。不能按 .installing 后缀判为垃圾 |
+| 独立终端 | `files/trixie` 约 163 MiB，dpkg 84 条记录，家目录实际在 `files/home/celestia` | 开发期用于对照 PTY、APT 和 NativeGuest。收尾迁出资料、移除入口及旧根 |
+| 空间 | 平板采样约 25.18 GiB 可用。宿主约 46 GiB 可用 | 适合并行原型。每次部署重算，包括解包、索引、下载、HOME 副本、回退和余量，不把今天的数据写成固定门槛 |
+
+[6.3 安装器](tools/install-plasma.sh) 已用 NativeGuest 执行实际 APT 事务、配置系统账号并做审计。保留其经验和测试。6.8 的 [底包](tools/install-plasma68.sh) 和 [应用](tools/install-apps68.sh) 直接解开 data.tar，另跑一部分缓存生成命令。缺少完整的包归属、安装脚本、依赖、触发器、conffiles 和 alternatives 状态。旧终端的 APT 维护入口只操作 trixie。
+
+本地 `build/k68/apt.txt` 和签名索引对应 [797 条桌面记录](desktop/plasma68.lock) 加 [284 条应用记录](desktop/apps68.lock)。1,081 个候选中有 974 个来自 unstable，107 个来自 experimental。26 个与 trixie-slim 的 78 个包同名，按名称并集为 1,133 个，仅用于盘点。举例，数据库底包 libc6 为 2.41，展开文件来自 2.44-6。索引中有 63 个被选中的包在 Depends 或 Pre-Depends 中声明 libc6 下限为 2.42、2.43 或 2.44，包括 Krita、Firefox ESR 和 libavcodec63。当前桌面仍指向 trixie 源。单改 sources、补写 status 或在运行中的桌面补跑 dpkg 均不能可靠恢复。
+
+复核方法：固定当前 commit、APK 底包和签名索引，对 [APT 模拟](tools/desktop-check.sh) 的 Inst 行按来源计数，用 [清单解析器](tools/plasma-manifest.py) 的 Filename 匹配索引字段，并与底包 var/lib/dpkg/status 的 Package 集合求交。保存索引及签名、输入版本和 SHA256。刷新线上索引前另存缓存，避免丢失可重放基线。
+
+## 3. DroidDeck 全路径对照
+
+| 环节 | 上游依据 | 本项目取舍 |
+|---|---|---|
+| 镜像与桌面 | [Ubuntu 构建](DroidDeck/tools/ubuntu/build.sh)、[setup](DroidDeck/tools/ubuntu/setup.sh)、[桌面差分](DroidDeck/tools/ubuntu/desktop-pack.py) 先配置运行时再安装桌面，按相同基线生成差分 | 复用真实安装、签名、版本配对和差异清单。只有一种桌面，首版直接发布完整系统，降低两套 dpkg 状态拼接风险 |
+| 定制包 | [build-debs](DroidDeck/tools/ubuntu/build-debs.sh)、[保护清单](DroidDeck/tools/ubuntu/protected-runtime.txt) 使用定制版本、依赖元包、divert、pin 和 hold | 为兼容文件明确所有者，按 ABI 保护关键集合。单独的 hold 不能解决文件冲突或显式卸载 |
+| 另一套包管理 | [Arch 桌面](DroidDeck/tools/desktop-kde/README.md) 从包闭包生成本地记录、同版本仓库和交易钩子 | 借鉴精确版本和用户包分离。Debian 需要执行 maintainer scripts，不能把手工生成 pacman 记录的做法直接改写成生成 dpkg 数据库 |
+| 普通用户到维护命令 | [apt](DroidDeck/tools/ubuntu/overlay-runtime/usr/local/bin/apt)、[sudo](DroidDeck/tools/ubuntu/overlay-runtime/usr/local/bin/sudo)、[NativeGuest](DroidDeck/tools/nativeguest/README.md) | Ubuntu README 描述 PRoot 后备。本仓库版本 sudo 已有 DDNATV_BECOME=root 路径，相邻旧版没有该分支。仅采用 NativeGuest 这条路径，失败时明确报错，不回退 PRoot |
+| 系统调用与身份 | [env.c](runtime/nativeguest/hook/env.c)、[exec.c](runtime/nativeguest/hook/exec.c)、[hardlinks.c](runtime/nativeguest/hook/hardlinks.c)、[privileged.c](runtime/nativeguest/hook/privileged.c) | 保留本地 identity、setup、fileops、sockets 差异。复测一次性身份切换、解释器、硬链接、权限和文件锁。当前 sync/syncfs 为空实现，不能依赖它们保证掉电持久性 |
+| 记录与恢复 | [APT 配置](DroidDeck/tools/ubuntu/apt/apt.conf.d/50droiddeck)、[remember](DroidDeck/tools/ubuntu/overlay-runtime/usr/share/droiddeck/apt/remember)、[restore](DroidDeck/tools/ubuntu/overlay-runtime/usr/share/droiddeck/apt/restore) | 保留系统手动包基线、用户差集、恢复代号与有限重试。变更后验证成功再发布记录。第三方源、密钥和本地包分别清点，禁止不经确认自动扩大信任 |
+| Android 生命周期 | [安装维护互斥](DroidDeck/app/src/main/java/com/droiddeck/launcher/runtime/LinuxRuntimeInstaller.java)、[桌面删除](DroidDeck/app/src/main/java/com/droiddeck/launcher/runtime/DesktopRemoval.kt)、[文件移除](DroidDeck/app/src/main/java/com/droiddeck/launcher/runtime/DesktopFileRemoval.kt) | 独占系统切换，显式记录 pending。旧根按清单、链接目标和修改状态清理，不跟随未知链接，不递归清空整个 files/m3 |
+| 回归 | [身份测试](DroidDeck/tools/tests/test_native_hook_user_mode.py)、[恢复测试](DroidDeck/tools/tests/test_apt_remember.py)、[本项目工具测试](tests/apps68.sh)、[渲染基线](RENDERING.md) | 增加从真实 Ghostty 经 sudo 到 dpkg、菜单、重启和回滚的闭环。宿主模拟与设备验证分别记录 |
+
+## 4. 发行版与仓库决策
+
+| 候选 | Plasma 6.8 和 ABI | 后续成本 | 建议 |
+|---|---|---|---|
+| Debian 13 原生稳定源 | 本地索引为 Plasma 6.3.6、Qt 6.8.2 | 安全维护简单，不能满足已确定的桌面版本 | 排除纯稳定源 |
+| Debian 13 + 自建回移植 | 需为 Qt、Frameworks、Plasma、图形和应用重建兼容依赖。当前 6.8.4 二进制要求 Qt Core 至少 6.11.2 | 持续维护大量源码、构建与安全修复 | 若要求严格保持 Debian 13 用户空间，这是优先评估的路线 |
+| 固定 Debian Sid 快照 + 精选 Experimental | 当前 Sid 索引为 6.7.4，Experimental 提供 6.8.4。可复用多数已验证包。须重新求解完整 Sid 基础环境 | 要维护成套快照、镜像可用性、更新节奏和兼容回归 | **推荐先做隔离候选**，采用此方案意味着发行基础变为 Debian unstable，正式切换前单独确认 |
+| 实时混用 Trixie、Sid、Experimental | 依赖解析随日期变化 | 易替换 ABI 和启动链 | 排除 |
+| Devuan 或 Ubuntu | 需要重新验证包图、服务脚本和输入图形适配 | 现有 Debian 适配与测试迁移量大 | 暂不增加并行维护线 |
+
+原型并行做两项低成本验证：计算 Trixie 回移植的最小源码集合与依赖冲突，构建 Sid 方案的最小可配置根。先提供版本差异、受影响包、下载体积和真实安装日志，再决定发布基线。M4 可以先用当前终端的可丢弃副本验证事务机制。
+
+- 保存匹配日期的 Debian 签名输入和所需 ARM64、all 包。按摘要实际检查可获取性。已缓存的 1,081 包无法覆盖整套 Sid 基础系统和用户未来选择的任意包。
+- 构建优先使用隔离 ARM64 构建机，备选为宿主 Podman 加 QEMU。当前主机有 Podman 与项目内 QEMU，尚未验证容器运行、跨架构脚本和打包权限。实际执行 unpack、configure、触发器、ldconfig 与缓存构建；禁启宿主服务并列出所有例外。Android 端仍走 NativeGuest。
+- 日常 APT 只启用匹配基线的仓库和按版本精确筛选的项目包。Experimental 在构建期按白名单及其闭包选择，客户端不设为全局目标。项目包走独立 Signed-By，私钥不进 APK。若依赖 [Debian Snapshot](https://snapshot.debian.org/)，先验证目标时间戳可用性与过期策略，禁止全局关闭时间和签名检查。长期优先维护有更新周期的签名仓库，按 [APT 源配置](https://manpages.debian.org/trixie/apt/sources.list.5.en.html) 隔离信任。
+- 固定快照内 apt update 只刷新允许的索引。单独跟踪浏览器、TLS、glibc 等更新，遇关键修复优先构建新候选，记录快照日期、已知风险与更新失败。没有持续的安全维护渠道前，限定为开发版。目标是常用包可直接安装，缺包说明原因，不静默混入滚动源。
+
+## 5. 目标架构
+
+```text
+Android 应用
+├── 启动与恢复管理器 ── 版本清单、兼容检查、维护锁、恢复记录
+├── 活动系统 ── Plasma 6.8 / Ghostty / 普通命令 / APT / dpkg
+│   ├── celestia → Zsh → 个人程序
+│   └── sudo apt → NativeGuest 模拟 root → 同一套 dpkg
+├── 独立持久目录 ── 用户资料、版本化配置备份、手动包清单
+└── 离线候选或旧版本 ── 仅用于切换、验收和回退
+```
+
+### 5.1 文件与启动边界
+
+- 引入统一的系统描述，包含物理根路径、代号、发行源、ABI、包清单摘要、最小 APK 版本、HOME 映射与状态。MainActivity、DebianRuntime、PlasmaProfile、KWinSession、TerminalActivity、维护脚本和仪器测试解析同一描述。删除生产模式里由 preview 布尔值决定发行根的逻辑。
+- 建议使用 `files/systems/<id>/root`，在最终物理路径完成候选配置，激活时原子替换 `files/state/active.json`。不要在安装后改名整个根。NativeGuest 会给部分绝对链接加物理前缀，归档、恢复和克隆都需验证链接没有指回旧代或越界。分别验证普通身份和维护身份的路径。
+- `files/users/celestia` 经已有 NativeGuest 路径映射作为 /home/celestia。两种身份看到同一份用户资料，模拟 root 的 HOME 单独为 /root。系统代际不共享 /var/lib/dpkg、/etc、/var/lib/apt、/run、D-Bus、锁或着色器缓存。只允许一个能写正式 HOME 的桌面。
+- APK 负责宿主显示、输入、运行时引导和恢复。当前每次启动会写 hook、修补 libc、复制 KWin 模块、桌面入口和会话文件。M4 将这些写入改为版本化安装、校验和显式迁移。运行期生成项放到 /run，用户配置只初始化缺项。避免重启后覆盖用户编辑或破坏包校验。
+
+### 5.2 系统包与保护策略
+
+| 集合 | 代表内容 | 变更方式 |
+|---|---|---|
+| 引导与包管理 | ld.so、libc6、libc-bin、apt、dpkg、NativeGuest、必要 shell 和证书 | 离线候选更新。先验证新 loader 和 libc 在 Android 能运行，防止升级途中下一次 exec 失败 |
+| 桌面与图形输入 | KWin、libkwin、Qt/KF 关键 ABI、Zink、Mesa、Turnip、KGSL 同步、手写笔模块、Plasma Keyboard | 锁定相互依赖版本，按一组做显示和输入回归 |
+| 项目集成 | DNS、D-Bus、Zsh 默认配置、MIME、Ghostty 5.4 兼容构建、btop、Yazi | 用自有包登记文件、版本、依赖和来源。覆盖发行文件优先使用定制包或有配套撤销的 dpkg-divert |
+| 可选应用 | Dolphin、KWrite、Firefox、Gwenview、Krita、Neovim、FFmpeg、mpv 等 | 默认安装，允许卸载和重装，记录用户选择。保留可用终端或独立维护入口 |
+
+建议拆分项目元包 `estoile-runtime`、`estoile-plasma` 和可选应用清单。精确依赖、Protected、pin、hold 及事务检查配合使用。基于实际依赖图生成最小保护集，拒绝删除、降级或替换关键包的计划并列出冲突。不要冻结全部用户软件。定制 btop 同时管理命令入口，禁止未登记地覆盖 /usr/bin/btop。Ghostty、Yazi、Turnip 需核对来源、再分发许可和对应源码。
+
+### 5.3 用户操作和事务
+
+| 操作 | 目标行为 |
+|---|---|
+| `apt search`、`apt show`、`dpkg -S`、模拟安装 | 普通用户直接使用，命中真实数据库 |
+| `sudo apt update` | 检查网络、时间、密钥与索引。失败保留已验证旧索引并显式报告 |
+| `sudo apt install`、`remove`、`reinstall`、局部更新 | 保留 PTY 和确认提示，检查可用空间及保护集合，执行事务后审计与刷新 |
+| `upgrade`、`full-upgrade`、`autoremove` | 首版只提供预演和变更解释。涉及系统集合时引导至候选更新。后续通过受控测试再逐项放开 |
+| 直接调用 dpkg、自定义源与任意维护脚本 | 属于高级维护，不能保证绕过保护后仍可启动。首版不自动启用第三方源或恢复密钥 |
+
+- 通过一次性 DDNATV_BECOME 在子进程切换模拟身份，保留终端尺寸、信号、退出码和必要代理设置，固定 PATH、HOME、locale，清理无关桌面变量。优先实现常用 `sudo apt` 和 `sudo apt-get`，验证后再考虑 DroidDeck 式直接 `apt install` 包装。模拟身份仅提供兼容语义，同一 Android UID 下无法建立可信权限隔离。APT 下载沿用现有模拟 root 限制，普通应用和 maintainer scripts 均需可信。
+- 带写操作由会话维护进程协调，覆盖 Android 生命周期、前台状态、退出等待、日志和应用更新互斥。保留 apt/dpkg 原生文件锁。校验最终求解结果和实际交给 dpkg 的操作，覆盖纯删除、依赖替换、并发请求以及 apt-get，不依赖字符串黑名单或仅解析模拟输出。前置钩子的可见范围须在原型中验证。
+- NativeGuest 已有系统调用兼容，但 systemd、udev、挂载、内核模块、真实设备与 setuid 不能按常规系统假定。验证服务账号、debconf、链接、权限、postinst、触发器和卸载。对可安全延后启动的服务使用显式策略，对实质依赖系统特权的组件明确标为不支持，禁止统一吞掉脚本错误。
+- 成功后检查 dpkg --audit、apt-get check、关键文件和运行时摘要。按需更新 MIME、图标、字体、GSettings、KService、D-Bus 激活目录。以 celestia 身份刷新桌面索引；移除应用后验证入口消失。涉及运行中库时提示重启桌面。
+- 将系统手动包基线、用户手动包、主动移除项、本地包来源及摘要、配置差异分别版本化，事务失败不提交新清单。用户程序生成的数据库和 /var/lib 下的数据须另做导出策略。只保存包名不能恢复它们。
+
+## 6. 迁移、异常处理和退出旧环境
+
+1. **盘点与备份**。停止写入后列出三个 HOME、桌面与独立终端的手动包、/root、/usr/local、/opt、/etc 差异和用户应用数据。备份含隐藏文件、权限、链接，校验可恢复性。日志只保留统计和必要路径，不写入密钥或浏览器内容。
+2. **确定来源**。以 6.8 HOME 为主，保留 Plasma 配置、快捷键、收藏、MIME、Zsh、Ghostty、Krita、Firefox、手写笔及显示偏好。6.3 和独立终端的资料先分别导入带来源标签的目录，冲突不覆盖。单独识别密钥、历史和浏览器配置。清除候选中的旧 socket、PID 文件和可重建缓存，检查旧物理路径。
+3. **先验证副本**。用隔离 HOME 测试新根，不允许两个版本同时打开同一浏览器配置或写同一 HOME。切换前停旧会话，补同步新增资料，保留可回退配置。回滚时保留切换后创建的文档，避免旧应用直接打开已升级的配置库。
+4. **记录状态**。下载、校验、配置、候选就绪、试启动、健康确认、正式启用分开记录。检查归档路径、符号和硬链接、容量、散列与签名。从 Android 侧同步关键文件与目录，模拟断电或强停。候选失败保留旧入口，避免启动循环。故障修复不得依赖损坏系统的 libc 或 shell。
+5. **区分两类回退**。整套更新用上一个已知可启动根。日常包安装中断先确认无活跃事务，保留日志，审计未配置包并预演修复，确认保护集合后才继续。不能只回退 dpkg 数据库，不能随意删锁或无条件执行 fix-broken。系统无法恢复时从已验证镜像重建并按清单恢复用户包。常规 APT 不承诺任意时点整盘快照。
+6. **清理与容量**。预检计算现存数据之外所需的候选展开体积、压缩下载、APT 临时文件、HOME 副本、备份及余量。空间不足暂停，不自动删除旧资料。6.3 的链接和目标分别核对，移除已验证的旧应用文件并保留未知或修改过的文件。独立终端保留到项目收尾。释放旧根前确认备份可还原、无引用且得到数据删除授权。
+
+## 7. 工作顺序与验收
+
+| 阶段 | 实施及交付 | 通过条件 |
+|---|---|---|
+| M4a 收敛与盘点 | 下线 6.3 的产品入口、发布安装和旧资产依赖；保留可复用的 6.3 事务测试与工具链。建立旧环境清单、导出与试恢复 | 6.8 可单独安装和启动，确认 Gradle、诊断、测试中无意外旧根依赖。独立终端仍可用 |
+| M4b 双路线验证 | 计算回移植工作量，构建固定 Sid 原型。用丢弃副本验证最小 APT、模拟身份、签名、PTY 与包管理中断 | 有真实二进制兼容结果、完整源清单和可重复构建记录。确认正式发行基础后才进入产品切换 |
+| M4c 完整根 | 真实 dpkg 配置、项目包、兼容补丁、保护清单、签名和只读审计报告 | dpkg --audit 为空，apt-get check 成功，dpkg -S 能定位发行文件和定制入口。检查链接、校验差异及待处理触发器。冷启动 6.8.4 |
+| M4d 桌面内 APT | 从 Ghostty 做查询、更新、安装、卸载、重装和缓存刷新 | 无电脑完成一个未预装 CLI 和一个未预装 GUI 的安装及使用，例如 hello、Okular。重启保留，卸载后菜单清理，普通用户身份未改变 |
+| M4e 恢复与升级 | 维护互斥、离线候选切换、用户包重放、恢复界面 | 拒绝删除核心、模拟错误签名、断网、空间不足、强停、坏包脚本、并发写入、坏镜像及配置冲突。一次成功升级和一次回退，不丢新文档 |
+| M4f 真机迁移 | 迁移 6.8 资料，保留旧备份，完成 6.3 清退 | 现有日常应用、用户包、自定义配置、输入和 GPU 基线通过。普通用户只看到一个桌面 |
+| M3 后续 | 文件交换、双向剪贴板、中文输入、横屏全屏、音频、热稳定性 | 用统一系统验收，真实外设测试单独记录 |
+| M5 收尾 | 导出独立终端遗留数据，移除独立 Debian 安装、普通和 APT 测试入口，保留同一系统的恢复能力 | 无旧根依赖，全新安装、离线复启、带数据升级和恢复通过 |
+
+回归必须覆盖 100% 与 125% 缩放、菜单和注销页、DMA-BUF 交接后像素变化、Surface 重建、Qt Vulkan 与软件回退、Plasma Keyboard、触屏、M-Pencil、外接鼠标捕获和键盘。沿用 [渲染复测](RENDERING.md) 和 [终端工具实测](tests/apps68.sh)，检查 KWrite、Dolphin、Gwenview、Ghostty、Firefox、Krita、mpv 真实窗口与文件读写。外接 Super 暂缓。建议再跑 10 次冷启动、20 次后台切换及 30 分钟持续操作。自动化通过与用户实测分开记录。
+
+**下一轮首个交付**为旧系统只读清单与可恢复导出原型、6.3 依赖清退清单、候选仓库可用性报告和丢弃根内的 APT 实验。正式替换 6.8 系统与清理真实用户文件均在后续独立步骤。
