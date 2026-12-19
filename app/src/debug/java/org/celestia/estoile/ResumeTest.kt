@@ -48,7 +48,8 @@ class ResumeTest : Instrumentation() {
                 started.countDown()
             }
             check(started.await(5,TimeUnit.SECONDS))
-            await("Konsole / fastfetch") { marker.readText().let { "Kernel" in it && "4R #" in it } }
+            val logo = ctx.assets.open("plasma/estoile-fastfetch.txt").bufferedReader().use { it.readLine().trim() }
+            await("Konsole / fastfetch") { marker.readText().let { "Kernel" in it && logo in it } }
             check(terminal.isAlive)
             val monitor = addMonitor(WaylandActivity::class.java.name, null, false)
             val old = window

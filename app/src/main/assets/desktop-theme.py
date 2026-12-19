@@ -61,7 +61,7 @@ def migrate(text):
                 ["firefox-esr", "org.kde.dolphin", "com.mitchellh.ghostty", "org.kde.kwrite"]))
         if "plugin=org.kde.plasma.systemtray" in body.splitlines():
             # Plasma 6.8 stores the nested containment directly under the applet.
-            put(name + "[General]", "scaleIconsToFit", "true")
+            put(name + "[General]", "scaleIconsToFit", "false")
     return groups[0] + "".join(k + v for k, v in sections.items())
 
 

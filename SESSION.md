@@ -14,7 +14,7 @@ DBY2-W00 的旧版事件日志中，18:15 至 18:16 同一任务叠了三组 Mai
 
 - Android 字体增加字重，备用键盘、配置弹窗、调试界面统一使用启动器配色。沿用原生 View，按 Material 3 的圆角、字号、间距和色调设计，未引入新的 UI 框架。登录与返回使用淡入淡出。
 - 手指双击左上角呼出居中工具条，显示期间自动释放鼠标，收起后恢复。保留键盘和笔的输入路径。
-- 对照 DroidDeck 的 KDE 布局。Plasma 6.8 的系统托盘嵌套在 Applets 下，在该组件 General 写入 scaleIconsToFit。仅迁移一次，旧面板备份在 ~/.config/plasma-org.kde.plasma.before-estoile-v39。图标任务管理器依次固定 Firefox、Dolphin、Ghostty、KWrite。
+- 对照 DroidDeck 的 KDE 布局。Plasma 6.8 的系统托盘嵌套在 Applets 下，从 0.23.2 起，新布局高度 50，关闭面板和小部件浮动，托盘 General 设置 scaleIconsToFit=false（Small）。保留已配置的桌面。仅迁移一次，旧面板备份在 ~/.config/plasma-org.kde.plasma.before-estoile-v39。图标任务管理器依次固定 Firefox、Dolphin、Ghostty、KWrite。
 - fastfetch 2.71.0 不接受 custom 枚举。采用 fastfetch --gen-config - 生成默认模块，追加 file-raw 与字符画绝对路径，保留美元符号。仅替换项目生成的旧版仅含 logo 的文件或初始化空白环境，保留已有用户 JSONC。
 - 新 Sid 副本完成快照索引配置并退出会话后，通过 `tools/m4-preload.sh "$SERIAL" "$SLOT" konsole` 安装备用终端，依赖取自 desktop/m4-konsole.lock。保留原 Fcitx 安装脚本入口。KDE 未设置终端时指定 Ghostty。APK 本身不携带 Sid 软件包。
 

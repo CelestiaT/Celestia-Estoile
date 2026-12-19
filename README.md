@@ -1,6 +1,6 @@
 # Celestia-Estoile
 
-面向 Snapdragon 888 / Adreno 660 的横屏 Linux 桌面。Android 应用私有目录中运行 Debian Sid ARM64 固定快照、KDE Plasma 6.8.4 和 Wayland，无需 Android root 或 proot。当前调试版 0.23.1-dev。详见 [移植计划](Celestia-Estoile-Plan.md) 和 [M4 迁移与回退](M4-Plan.md#14-m4f-日用桌面)。
+面向 Snapdragon 888 / Adreno 660 的横屏 Linux 桌面。Android 应用私有目录中运行 Debian Sid ARM64 固定快照、KDE Plasma 6.8.4 和 Wayland，无需 Android root 或 proot。当前调试版 0.23.2-dev。详见 [移植计划](Celestia-Estoile-Plan.md) 和 [M4 迁移与回退](M4-Plan.md#14-m4f-日用桌面)。
 
 已迁移设备选择 **celestia** 进入全屏桌面，选择 **root** 打开配置与调试。用手指双击左上角唤出工具条，点「返回」结束桌面，点「收起」继续全屏。切换应用后可通过应用图标或常驻通知恢复会话。详见 [M3.9 会话管理](SESSION.md) 与 [全屏与主题](FULLSCREEN.md)。在 Ghostty 中使用 celestia 和 Zsh。APK 不含完整桌面镜像，单独安装 APK 不会自动迁移或部署系统。
 

@@ -87,7 +87,12 @@ internal object PlasmaProfile {
             if (!mask.exists()) mask.writeText("[Desktop Entry]\nType=Application\nName=Sky\nHidden=true\n")
         }
         val logo = File(home, ".config/fastfetch/estoile-fastfetch.txt")
-        if (!logo.exists()) asset("estoile-fastfetch.txt", logo)
+        // Upgrade only the original monochrome artwork. Leave custom logos alone.
+        val oldLogo = logo.isFile && logo.length() <= 4096 &&
+            java.security.MessageDigest.getInstance("SHA-256").digest(logo.readBytes())
+                .joinToString("") { "%02x".format(it) } ==
+                "4e388c8560189db35e3d3fc16e2f8429279e041180997f79061b7631dbd13d16"
+        if (!logo.exists() || oldLogo) asset("estoile-fastfetch.txt", logo)
         // KService and D-Bus must select the same Linux 5.4-compatible build.
         if (File(root, "usr/local/bin/ghostty").canExecute()) {
             val launcher = "applications/com.mitchellh.ghostty.desktop"

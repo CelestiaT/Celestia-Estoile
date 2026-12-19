@@ -35,7 +35,7 @@ panel = old.replace("[Containments][2][Applets][3][Configuration][General]",
                     "[Containments][2][Applets][3][Configuration][General]")
 updated = theme["migrate"](panel)
 assert "launchers=applications:firefox-esr.desktop,applications:org.kde.dolphin.desktop,applications:com.mitchellh.ghostty.desktop,applications:org.kde.kwrite.desktop" in updated
-assert "[Containments][2][Applets][11][General]\nscaleIconsToFit=true" in updated
+assert "[Containments][2][Applets][11][General]\nscaleIconsToFit=false" in updated
 assert updated == theme["migrate"](updated)
 
 # The shipped fastfetch does not infer modules when a config only specifies logo.

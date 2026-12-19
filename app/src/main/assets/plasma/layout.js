@@ -7,7 +7,9 @@ for (var i = 0; i < spaces.length; ++i) {
 }
 var panel = new Panel;
 panel.location = "bottom";
-panel.height = 60;
+panel.height = 50;
+panel.floating = false;
+panel.floatingApplets = false;
 var menu = panel.addWidget("org.kde.plasma.kickoff");
 menu.currentConfigGroup = ["General"];
 menu.writeConfig("favorites", ["applications:org.kde.dolphin.desktop"]);
@@ -17,6 +19,6 @@ tasks.writeConfig("launchers", ["applications:firefox-esr.desktop", "application
     "applications:com.mitchellh.ghostty.desktop", "applications:org.kde.kwrite.desktop"]);
 var tray = panel.addWidget("org.kde.plasma.systemtray");
 tray.currentConfigGroup = ["General"];
-tray.writeConfig("scaleIconsToFit", true);
+tray.writeConfig("scaleIconsToFit", false);
 panel.addWidget("org.kde.plasma.digitalclock");
 panel.addWidget("org.kde.plasma.showdesktop");

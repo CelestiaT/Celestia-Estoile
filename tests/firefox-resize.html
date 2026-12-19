@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Firefox resize probe</title>
+<style>body { background: #edf; color: #203; font: 22px monospace }</style>
+<h2>Resize test</h2>
+<pre>Drag a window edge. Pause 800 ms between runs.</pre>
+<script>
+const output = document.querySelector('pre');
+let previous = null, intervals = [];
+window.addEventListener('resize', () => {
+    const now = performance.now();
+    if (previous === null || now - previous > 800) intervals = [];
+    else intervals.push(Math.round(now - previous));
+    previous = now;
+    output.textContent = [
+        innerWidth + ' x ' + innerHeight,
+        intervals.length + ' intervals in ' + intervals.reduce((a,b) => a+b, 0) + ' ms',
+        'Last 10 (ms): ' + intervals.slice(-10).join(', ')
+    ].join('\n');
+});
+</script>

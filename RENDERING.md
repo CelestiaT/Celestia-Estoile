@@ -51,3 +51,17 @@ graphics 也接受 software、opengl。检查 lateFrames 和渲染器日志，�
 将 DroidDeck 的 Zink 和 Kopper 覆盖同步到所有进程时，Ghostty 只绘制边框，Krita 在 45 秒截图里仍停留在启动图。最终只向 KWin 强制指定 Zink 和 Kopper。Qt Quick 通过 Vulkan 选择 Turnip，普通 OpenGL 应用保留 Mesa 的自动选择。重新通过 kioclient 打开 KWrite、Dolphin、Gwenview、Ghostty、Firefox ESR 和 Krita，逐张检查输出，六个应用均显示内容。Ghostty 执行 pwd 正常，日志显示 DMA-BUF 导出失败后使用 CPU 呈现。Krita 验证到起始页，未启用 OpenGL 画布。其脚本日志仍提示缺少 PyQt5。
 
 最终 APK SHA256 为 `795390770cd7bd8701aa794ac1cbe3d61ed088c80fd503813a3d82656c0bd48c`。缩小强制 Zink 范围后，Vulkan 双读检查再次为 0/78，Surface 两轮菜单和注销页正常。指针测试提交 357 帧，间隔 P95 为 18.63 ms，Surface 重建前后 PixelCopy 图像逐像素相同。
+
+### 0.23.2 Firefox ESR 缩放窗口
+
+对照 DroidDeck effe93d04 的组件打包、firefox-droiddeck.js、droiddeck-desktop 和 test_desktop_firefox_software.py。只在特定 PowerVR 路径设置 MOZ_ACCELERATED=0，其他路径交给 Firefox 选择。未复制进程隔离变更。此处 KWin 使用 Zink，Qt Quick 使用 Vulkan，Firefox 使用独立的 WebRender。
+
+DBY2-W00，2100 × 1380，100%。日用 Plasma 会话内用 session-candidate 单独启动 firefox-esr -no-remote -profile 临时目录，设置 MOZ_ENABLE_WAYLAND=1 和 Turnip ICD。先查看 about:support#graphics，再用本地页面记录 resize 事件（复测页见 tests/firefox-resize.html）。窗口右侧边缘位于物理 x=2256 时执行 `adb shell input touchscreen swipe 2256 1090 2640 1090 1800`。换窗口位置需要相应调整坐标。记录相邻事件间隔，停顿超过 800 ms 重置。此数据无法直接换算显示帧率。
+
+| 临时配置 | 合成 | WebGL | 一次拖动 |
+|---|---|---|---|
+| 自动选择 | WebRender Software | llvmpipe | 8 个间隔共 1688 ms |
+| GALLIUM_DRIVER=zink、MESA_LOADER_DRIVER_OVERRIDE=zink、LIBGL_KOPPER_DRI2=true、MOZ_ACCELERATED=1 | WebRender Software | Zink / Turnip Adreno 660 | 8 个间隔共 1445 ms |
+| 再启用 gfx.webrender.all 和 layers.acceleration.force-enabled | 窗口持续透明 | 未确认 | 无法测试 |
+
+调试启动出现 D-Bus 连接警告。测试没有使用日常 Firefox 配置，未对各环节做耗时归因。拖动改变尺寸时客户端反复布局、绘制和提交新缓冲，KWin 还需重新合成。软件绘制可能是瓶颈之一。未把实验覆盖写入日用环境。
