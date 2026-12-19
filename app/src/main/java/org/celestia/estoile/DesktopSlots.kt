@@ -6,7 +6,7 @@ import android.util.AtomicFile
 import java.io.File
 import java.security.MessageDigest
 
-/** Debug Sid generations. The regular M3 launcher never reads this selection. */
+/** The daily generation is pinned separately from diagnostic launches. */
 internal object DesktopSlots {
     const val EXTRA = "sidSlot"
     private val id = Regex("desktop[.][a-zA-Z0-9]{8}")
@@ -16,6 +16,16 @@ internal object DesktopSlots {
     }
 
     fun enabled(context: Context) = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+
+    const val LEGACY = "legacy68"
+
+    // Published by the offline migration only after verifying the new HOME.
+    fun daily(context: Context): String? {
+        val marker = File(context.filesDir.canonicalFile, "m4/daily")
+        if (!marker.exists()) return null
+        check(marker.canonicalFile == marker.absoluteFile && marker.length() <= 32)
+        return marker.readText().trim().also { check(id.matches(it)) { "日用系统记录损坏，请使用维护入口" } }
+    }
 
     private fun record(context: Context) = AtomicFile(File(context.filesDir, "sid-selection"))
 
@@ -43,7 +53,7 @@ internal object DesktopSlots {
 
     // Called only inside WaylandBridge.exclusive on the display worker.
     @Synchronized fun begin(context: Context, target: String) {
-        require(enabled(context) && id.matches(target))
+        require(id.matches(target) && (enabled(context) || target == daily(context)))
         val root = PlasmaProfile.root(context, target)
         val state = read(context)
         save(context, state.copy(booting = target))

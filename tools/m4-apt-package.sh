@@ -13,7 +13,7 @@ pkg=$root/estoile-apt
 mkdir -p "$pkg"/{DEBIAN,usr/share/estoile,usr/lib/estoile}
 cat >"$pkg/DEBIAN/control" <<'CONTROL'
 Package: estoile-apt
-Version: 0.17.0+m4.4
+Version: 0.18.0+m4.5
 Architecture: arm64
 Protected: yes
 Depends: estoile-plasma (= 0.17.0+m4.1), util-linux, shared-mime-info

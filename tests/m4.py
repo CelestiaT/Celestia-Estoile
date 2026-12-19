@@ -11,6 +11,21 @@ deploy = runpy.run_path("tools/m4-deploy.py")
 
 
 class Migration(unittest.TestCase):
+    def test_home_readback(self):
+        import hashlib
+        compare = runpy.run_path("tools/m4-migrate.py")["compare"]
+        stream = io.BytesIO()
+        with tarfile.open(fileobj=stream, mode="w") as archive:
+            entry = tarfile.TarInfo("./.config/test")
+            entry.size = 4
+            entry.mode = 0o600
+            archive.addfile(entry, io.BytesIO(b"test"))
+        sha = hashlib.sha256(b"test").hexdigest()
+        compare(io.BytesIO(stream.getvalue()), {".config/test": (0o600, sha)})
+        for expected in [{}, {".config/test": (0o644, sha)}, {".config/test": (0o600, "wrong")}]:
+            with self.assertRaises(ValueError):
+                compare(io.BytesIO(stream.getvalue()), expected)
+
     def test_delta(self):
         import hashlib
         with tempfile.TemporaryDirectory() as tmp:

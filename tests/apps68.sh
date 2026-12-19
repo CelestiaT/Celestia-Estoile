@@ -2,7 +2,9 @@
 # Exercise the interactive runner through a guest PTY with legacy btop settings.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-tools/plasma-guest.sh "${1:?ADB serial required}" session68 <<'GUEST'
+mode=session68
+if [[ -n ${M4_CANDIDATE:-} ]]; then mode=session-candidate; fi
+tools/plasma-guest.sh "${1:?ADB serial required}" "$mode" <<'GUEST'
 cd ~
 export TERM=xterm-256color
 tmp=$(mktemp -d)

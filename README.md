@@ -1,12 +1,23 @@
 # Celestia-Estoile
 
-**当前开发优先级** 见 [M4 统一系统与 APT 计划](M4-Plan.md)。现有 Plasma 6.8 仍是直接展开的软件快照，暂勿在其中用 APT 安装、修复或升级。启动器的 APT 维护终端只管理独立测试环境。
+面向 Snapdragon 888 / Adreno 660 的横屏 Linux 桌面。Android 应用私有目录中运行 Debian Sid ARM64 固定快照、KDE Plasma 6.8.4 和 Wayland，无需 Android root 或 proot。当前调试版 0.18.0-dev。详见 [移植计划](Celestia-Estoile-Plan.md) 和 [M4 迁移与回退](M4-Plan.md#14-m4f-日用桌面)。
 
-面向 Snapdragon 888 / Adreno 660 的横屏 Linux 桌面移植。已确定以固定 Debian Sid 快照构建下一版系统，独立终端仍为 Debian 13。0.16.0-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制、DMA-BUF 跨进程传递、Turnip 直接渲染到 Android HardwareBuffer、Wayland 单窗口输入、linux-dmabuf 连续呈现、Zink 桌面 OpenGL 窗口、嵌套 KWin 6 和 Qt Quick 中文窗口。现已在应用私有目录运行 Plasma 6 Wayland 桌面并从启动器打开「天光」。详见 [移植计划](Celestia-Estoile-Plan.md)。
+已迁移设备选择「启动桌面 · Debian Sid · Plasma 6.8.4」。在 Ghostty 中使用 celestia 和 Zsh。APK 不含完整桌面镜像，单独安装 APK 不会自动迁移或部署系统。
 
-当前版本 0.17.0-dev，见 [M4 进度](M4-Plan.md)。第 9 节记录固定 Sid 开发工具实测，第 10 节记录完整 Plasma 候选的构建和调试，第 11 节记录 Ghostty 内的 APT 事务测试，第 12 节记录在线快照和退出保护，第 13 节记录中断恢复和 Sid 双副本切换。测试环境均与日用桌面分开。
+```sh
+sudo apt update
+sudo apt check
+sudo apt -s install hello
+sudo apt install hello
+sudo apt remove hello
+```
 
-## 使用终端
+仅在 Sid 日用桌面使用上述命令。系统升级、自动清理仅可预演，禁止改动受保护的运行时组件。上次安装异常中断时先用 `sudo apt recover` 检查计划，核对后再用 `sudo apt recover apply`。当前签名快照有效至北京时间 **2026-12-25 16:09:25**。届时已安装应用仍可使用，在线安装与重装需更新受信任的系统基线。
+
+「维护与开发测试」下的旧版 Plasma 6.8 和 Sid 副本仅供单次启动，各自保留独立文件，切回日用桌面不会合并改动。旧版桌面不支持 APT 维护。
+
+## 独立 Debian 13 终端（开发诊断）
+
 
 首次打开任一终端，会从 APK 内置的 Debian 官方 trixie-slim 镜像安装 78 个基础软件包的已配置文件系统。安装先写入临时目录，完成后整目录改名。持久系统在应用私有 files/trixie，普通用户家目录映射到 files/home/celestia。覆盖更新 APK 保留这些目录，卸载应用或清除应用数据会删除它们。独立的诊断按钮不会重装持久系统。
 
@@ -128,7 +139,7 @@ QEMU_AARCH64="$PWD/build/usr/bin/qemu-aarch64" tools/desktop-check.sh
 
 ## 日用桌面
 
-仅提供 [Plasma 6.8.4](#plasma-684-桌面)。旧版 6.3 桌面已下线，保留旧目录供迁移。独立 Debian 13 终端和单窗口 KWin 测试继续用于开发。[M4 验证](M4-Plan.md) 在独立目录进行。
+仅提供 [Plasma 6.8.4](#plasma-684-桌面)。旧版 6.3 桌面已下线，已迁移设备在运行目录外保留备份。独立 Debian 13 终端和单窗口 KWin 测试继续用于开发。[M4 迁移流程](M4-Plan.md) 使用独立副本。
 
 ## 在 x86-64 Linux 上构建
 

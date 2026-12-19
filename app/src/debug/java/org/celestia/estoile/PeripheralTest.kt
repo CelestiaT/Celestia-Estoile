@@ -21,7 +21,7 @@ class PeripheralTest : Instrumentation() {
         val activity = startActivitySync(Intent(targetContext, WaylandActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             .putExtra("kwin", true).putExtra("plasma", true)) as WaylandActivity
-        val file = File.createTempFile("peripheral", ".qml", File(PlasmaProfile.root(targetContext), "tmp"))
+        val file = File.createTempFile("peripheral", ".qml", File(PlasmaProfile.root(targetContext, DesktopSlots.daily(targetContext)), "tmp"))
         val log = File(targetContext.cacheDir, "plasma68/peripheral.log")
         val code = try {
             val keyboard = InputDevice.getDeviceIds().asSequence().mapNotNull { InputDevice.getDevice(it) }

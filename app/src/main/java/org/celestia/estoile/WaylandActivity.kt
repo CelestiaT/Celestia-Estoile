@@ -520,7 +520,13 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         if (kwin) {
             runOnUiThread { status.text = if (plasma) "正在准备 Plasma 6.8.4 会话…" else "正在准备独立的 Debian 13 / KWin 6 会话…" }
             val debug = plasma && DesktopSlots.enabled(this)
-            pendingSlot = if (debug) intent.getStringExtra(DesktopSlots.EXTRA) else null
+            pendingSlot = when {
+                !plasma -> null
+                debug && intent.getBooleanExtra(DesktopSlots.LEGACY, false) -> null
+                debug && intent.hasExtra(DesktopSlots.EXTRA) -> intent.getStringExtra(DesktopSlots.EXTRA)
+                debug && intent.hasExtra("candidate") -> null
+                else -> DesktopSlots.daily(applicationContext)
+            }
             pendingSlot?.let { DesktopSlots.begin(applicationContext, it) }
             val candidate = pendingSlot ?: if (debug) intent.getStringExtra("candidate") else null
             KWinSession(applicationContext, quick, plasma, W, candidate = candidate).use { desktop ->

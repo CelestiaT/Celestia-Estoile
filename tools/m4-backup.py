@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -72,13 +73,28 @@ def verify(archive, root, home):
                 out.symlink_to(item.linkname)
                 if os.readlink(out) != item.linkname:
                     raise ValueError("link mismatch")
-    return dict(files=records, installed=installed, manual=sorted(installed.keys() - automatic))
+        manual = installed.keys() - automatic
+        if root.startswith("files/m4/"):
+            # NativeGuest's extended_states may be empty. Use the guarded APT ledger.
+            ledger = state / "estoile/added"
+            if "sha256" not in records.get(str(ledger.relative_to(temp)), {}):
+                raise ValueError("missing added package ledger")
+            manual = set(ledger.read_text().splitlines()) & installed.keys()
+    return dict(files=records, installed=installed, manual=sorted(manual))
+
+
+def daily_root(slot):
+    if not re.fullmatch(r"desktop[.][a-zA-Z0-9]{8}", slot):
+        raise ValueError("invalid daily generation")
+    return {"daily": "files/m4/" + slot}
 
 
 def recheck(dest):
     if not (dest / "verified").is_file():
         raise ValueError("export incomplete")
-    for label, root in ROOTS.items():
+    marker = dest / "daily-slot"
+    roots = daily_root(marker.read_text().strip()) if marker.exists() else ROOTS
+    for label, root in roots.items():
         archive = dest / (label + ".tar")
         expected = json.loads((dest / (label + ".json")).read_text())
         if digest(archive) != expected.pop("sha256"):
@@ -89,22 +105,37 @@ def recheck(dest):
         print(label, "restore OK")
 
 
-def main(serial):
+def main(serial, daily=False):
     os.umask(0o077)
     adb = ["adb", "-s", serial, "shell", "-nT", "run-as", "org.celestia.estoile"]
-    if subprocess.check_output(adb + ["readlink", "files/m3/plasma-v1"]).strip() != b"plasma-v1.installing":
+    roots = ROOTS
+    if daily:
+        slot = subprocess.check_output(adb + ["cat", "files/m4/daily"]).decode().strip()
+        roots = daily_root(slot)
+        uid = subprocess.check_output(adb + ["id", "-u"]).strip()
+        if uid in subprocess.check_output(adb[:5] + ["ps -A -o UID"]).split():
+            raise ValueError("close app before daily export")
+    elif subprocess.check_output(adb + ["readlink", "files/m3/plasma-v1"]).strip() != b"plasma-v1.installing":
         raise ValueError("unexpected legacy root")
     dest = Path(tempfile.mkdtemp(prefix="export-", dir="build/m4"))
     print(dest, flush=True)
-    for label, root in ROOTS.items():
+    if daily:
+        (dest / "daily-slot").write_text(slot)
+    for label, root in roots.items():
         home = "files/home/celestia" if label == "terminal" else root + "/home/celestia"
         paths = [home] + [root + "/" + sub for sub in ("root", "opt", "etc", "usr/local", "var/lib/dpkg", "var/lib/apt")]
+        exclude = ["--exclude", root + "/var/lib/apt/lists"]
+        if daily:
+            # Keep user changes and package records. Rebuild the base from its lock.
+            paths = [home, root + "/etc", root + "/var/lib/dpkg/status", root + "/var/lib/apt/extended_states",
+                     root + "/var/lib/estoile"]
+            exclude += ["--exclude", home + "/.cache", "--exclude", root + "/var/lib/estoile/sid-20261218"]
         for path in paths:
             if subprocess.check_output(adb + ["realpath", path]).decode().strip() != "/data/user/0/org.celestia.estoile/" + path:
                 raise ValueError("unexpected path " + path)
         archive = dest / (label + ".tar")
         with archive.open("xb") as out:
-            subprocess.run(adb + ["tar", "--exclude", root + "/var/lib/apt/lists", "-cf", "-", *paths],
+            subprocess.run(adb + ["tar", *exclude, "-cf", "-", *paths],
                            stdout=out, check=True)
         data = verify(archive, root, home)
         data["sha256"] = digest(archive)
@@ -118,5 +149,7 @@ if __name__ == "__main__":
     Path("build/m4").mkdir(parents=True, exist_ok=True)
     if sys.argv[1] == "--verify":
         recheck(Path(sys.argv[2]))
+    elif sys.argv[1] == "--daily":
+        main(sys.argv[2], daily=True)
     else:
         main(sys.argv[1])

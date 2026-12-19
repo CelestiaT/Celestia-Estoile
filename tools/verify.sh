@@ -8,6 +8,7 @@ sdk=${ANDROID_HOME:?Set ANDROID_HOME}/build-tools/36.0.0
 python3 - "$apk" <<'PY'
 import io, ssl, sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as apk:
+    assert apk.read("assets/sid-boot.sha256") == open("app/src/main/assets/sid-boot.sha256", "rb").read()
     assert 'lib/arm64-v8a/libddexec.so' in apk.namelist()
     for name in ("Sky.qml", "DesktopSky.qml", "session.conf", "sky.desktop", "layout.js", "favorite.sh"):
         assert apk.read("assets/plasma/" + name), name

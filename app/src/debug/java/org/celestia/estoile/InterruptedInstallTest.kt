@@ -19,6 +19,7 @@ class InterruptedInstallTest : Instrumentation() {
         try {
             val root = PlasmaProfile.root(targetContext, slot)
             val record = DesktopSlots.read(targetContext)
+            check(slot != DesktopSlots.daily(targetContext))
             check(record.active.isNotEmpty() && record.active != slot)
             check(!DesktopSlots.interrupted(targetContext, slot))
             check(!File(root, "run/estoile/wayland-1").exists())

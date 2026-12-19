@@ -19,7 +19,7 @@ internal object PlasmaProfile {
 
     fun managed(root: File) = File(root, "var/lib/dpkg/info/estoile-runtime.list").isFile
 
-    // Only the debug instrumentation passes a candidate ID. Never silently
+    // Managed Sid desktops pass their generation ID. Never silently
     // fall back to a different generation when a trial is incomplete.
     fun root(context: Context, candidate: String? = null): File {
         val path = if (candidate == null) "m3/plasma68" else {

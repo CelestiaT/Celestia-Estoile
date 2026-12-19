@@ -37,6 +37,76 @@ class MainActivity : Activity() {
         }?.version?.let { "${it ushr 22}.${(it ushr 12) and 1023}" } ?: "未知"
         label("${Build.MODEL}  ·  $soc  ·  API ${Build.VERSION.SDK_INT}\n页大小 $page B   KGSL 可读 $kgsl   Vulkan $vk",14f)
         val pen = label("M-Pencil   在右侧试写或悬停", 14f)
+        val legacy = File(filesDir, "m3/plasma68/.ready").isFile
+        fun launchDesktop(slot: String?) {
+            val context = this
+            val launch = android.content.Intent(context, WaylandActivity::class.java)
+                .putExtra("kwin", true).putExtra("plasma", true)
+            if (slot != null) launch.putExtra(DesktopSlots.EXTRA, slot)
+            else launch.putExtra(DesktopSlots.LEGACY, true)
+            if (slot != null && DesktopSlots.interrupted(context, slot)) {
+                android.app.AlertDialog.Builder(context)
+                    .setTitle("上次软件维护未完成")
+                    .setMessage("可先返回并选择另一份 Sid 桌面。要恢复此副本，请在 Ghostty 中运行 sudo apt recover 查看计划。确认只需继续配置后，再运行 sudo apt recover apply。")
+                    .setPositiveButton("启动并检查") { _, _ -> startActivity(launch) }
+                    .setNegativeButton("返回", null).show()
+            } else if (slot != null && DesktopSlots.read(context).booting == slot) {
+                android.app.AlertDialog.Builder(context)
+                    .setTitle("上次启动未完成")
+                    .setMessage("可重试，或返回后在维护与开发测试中选择其他副本。")
+                    .setPositiveButton("重试") { _, _ -> startActivity(launch) }
+                    .setNegativeButton("返回", null).show()
+            } else startActivity(launch)
+        }
+        val daily = runCatching { DesktopSlots.daily(this) }
+        if (daily.isFailure) label("日用系统记录损坏，请使用维护入口", 14f)
+        else if (legacy || daily.getOrNull() != null) {
+            val slot = daily.getOrNull()
+            panel.addView(Button(this).apply {
+                tag = "dailyDesktop"
+                text = if (slot == null) "Plasma 6.8.4 · 旧版桌面" else "启动桌面 · Debian Sid · Plasma 6.8.4"
+                setOnClickListener { launchDesktop(slot) }
+            })
+            panel.addView(android.widget.CheckBox(this).apply {
+                text = "6.8 下次启动使用 Vulkan 绘制 Qt Quick 界面"
+                isChecked = PlasmaProfile.vulkan(context)
+                setOnCheckedChangeListener { _, checked ->
+                    context.getSharedPreferences("plasma", MODE_PRIVATE).edit()
+                        .putBoolean("vulkan68", checked).apply()
+                }
+            })
+            panel.addView(android.widget.CheckBox(this).apply {
+                text = "6.8 下次启动使用 125% 缩放"
+                isChecked = PlasmaProfile.previewScale(context) == 150
+                setOnCheckedChangeListener { _, checked ->
+                    context.getSharedPreferences("plasma", MODE_PRIVATE).edit()
+                        .putBoolean("large68", checked).apply()
+                }
+            })
+        }
+        panel.addView(Button(this).apply {
+            fun title() {
+                val w = PlasmaProfile.width(context)
+                text = "桌面分辨率   $w × ${w * 5 / 8}"
+            }
+            title()
+            setOnClickListener {
+                val widths = PlasmaProfile.widths
+                android.app.AlertDialog.Builder(this@MainActivity)
+                    .setTitle("下次启动桌面时使用")
+                    .setSingleChoiceItems(widths.map { "$it × ${it * 5 / 8}" }.toTypedArray(),
+                        widths.indexOf(PlasmaProfile.width(context))) { dialog, index ->
+                        context.getSharedPreferences("plasma", MODE_PRIVATE).edit()
+                            .putInt("width", widths[index]).apply()
+                        title()
+                        dialog.dismiss()
+                    }.show()
+            }
+        })
+        val log = label("",14f)
+        val maintenance = Button(this).apply { text = "维护与开发测试" }
+        panel.addView(maintenance)
+        val first = panel.childCount
         val run = Button(this).apply { text = "验证 Debian 13 启动" }
         panel.addView(run)
         fun terminal(title: String, admin: Boolean) {
@@ -100,8 +170,12 @@ class MainActivity : Activity() {
             }
         })
         if (DesktopSlots.enabled(this) && File(filesDir, "m4").isDirectory) {
+            if (legacy) panel.addView(Button(this).apply {
+                text = "旧版 Plasma 6.8 · 单次启动（独立资料）"
+                setOnClickListener { launchDesktop(null) }
+            })
             panel.addView(Button(this).apply {
-                text = "Sid 桌面 · 试启动与回退"
+                text = "Sid 副本 · 单次启动"
                 setOnClickListener {
                     val choices = runCatching { DesktopSlots.choices(context) }.getOrElse {
                         Toast.makeText(context, it.message, Toast.LENGTH_LONG).show()
@@ -111,67 +185,18 @@ class MainActivity : Activity() {
                         .setTitle("Sid 独立目录 · 各自保留文件和设置")
                         .setItems(choices.map { it.first }.toTypedArray()) { _, index ->
                             val slot = choices[index].second
-                            val launch = android.content.Intent(context, WaylandActivity::class.java)
-                                .putExtra("kwin", true).putExtra("plasma", true)
-                                .putExtra(DesktopSlots.EXTRA, slot)
-                            if (DesktopSlots.interrupted(context, slot)) {
-                                android.app.AlertDialog.Builder(context)
-                                    .setTitle("上次软件维护未完成")
-                                    .setMessage("可先返回并选择另一份 Sid 桌面。要恢复此副本，请在 Ghostty 中运行 sudo apt recover 查看计划。确认只需继续配置后，再运行 sudo apt recover apply。")
-                                    .setPositiveButton("启动并检查") { _, _ -> startActivity(launch) }
-                                    .setNegativeButton("返回", null).show()
-                            } else startActivity(launch)
+                            launchDesktop(slot)
                         }.setNegativeButton("取消", null).show()
                 }
             })
         }
-        fun desktopButton() = Button(this).apply {
-            text = "Plasma 6.8.4 · 桌面"
-            setOnClickListener {
-                startActivity(android.content.Intent(this@MainActivity, WaylandActivity::class.java)
-                    .putExtra("kwin", true).putExtra("plasma", true)
-                    .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
-            }
+        val end = panel.childCount
+        fun diagnostics(show: Boolean) {
+            for (i in first until end) panel.getChildAt(i).visibility = if (show) View.VISIBLE else View.GONE
+            maintenance.text = if (show) "收起维护与开发测试" else "维护与开发测试"
         }
-        if (File(filesDir, "m3/plasma68/.ready").isFile) {
-            panel.addView(desktopButton())
-            panel.addView(android.widget.CheckBox(this).apply {
-                text = "6.8 下次启动使用 Vulkan 绘制 Qt Quick 界面"
-                isChecked = PlasmaProfile.vulkan(context)
-                setOnCheckedChangeListener { _, checked ->
-                    context.getSharedPreferences("plasma", MODE_PRIVATE).edit()
-                        .putBoolean("vulkan68", checked).apply()
-                }
-            })
-            panel.addView(android.widget.CheckBox(this).apply {
-                text = "6.8 下次启动使用 125% 缩放"
-                isChecked = PlasmaProfile.previewScale(context) == 150
-                setOnCheckedChangeListener { _, checked ->
-                    context.getSharedPreferences("plasma", MODE_PRIVATE).edit()
-                        .putBoolean("large68", checked).apply()
-                }
-            })
-        }
-        panel.addView(Button(this).apply {
-            fun title() {
-                val w = PlasmaProfile.width(context)
-                text = "桌面分辨率   $w × ${w * 5 / 8}"
-            }
-            title()
-            setOnClickListener {
-                val widths = PlasmaProfile.widths
-                android.app.AlertDialog.Builder(this@MainActivity)
-                    .setTitle("下次启动桌面时使用")
-                    .setSingleChoiceItems(widths.map { "$it × ${it * 5 / 8}" }.toTypedArray(),
-                        widths.indexOf(PlasmaProfile.width(context))) { dialog, index ->
-                        context.getSharedPreferences("plasma", MODE_PRIVATE).edit()
-                            .putInt("width", widths[index]).apply()
-                        title()
-                        dialog.dismiss()
-                    }.show()
-            }
-        })
-        val log = label("",14f)
+        diagnostics(false)
+        maintenance.setOnClickListener { diagnostics(panel.getChildAt(first).visibility != View.VISIBLE) }
         val preview = ImageView(this).apply {
             visibility = View.GONE
             adjustViewBounds = true

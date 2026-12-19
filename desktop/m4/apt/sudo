@@ -34,6 +34,8 @@ for arg in "$@"; do
         -*) echo "Unsupported APT option: $arg" >&2; exit 2 ;;
     esac
 done
+# Debian exposes the dependency check through apt-get only.
+if [[ $op == check ]]; then tool=apt-get; fi
 if ((simulate)); then exec "/usr/bin/$tool" -s "${args[@]}" "$op" "$@"; fi
 [[ ${DDNATV_USER:-} == app ]] || { echo "Requires the desktop user" >&2; exit 1; }
 # Keep this shell in the desktop session. Only the maintenance child changes identity.

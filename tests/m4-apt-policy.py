@@ -8,6 +8,13 @@ apt = Path("desktop/m4/apt")
 
 
 class Policy(unittest.TestCase):
+    def test_check(self):
+        script = (apt / "sudo").read_text().replace('exec "/usr/bin/$tool"', 'exec echo "$tool"')
+        for tool in ("apt", "apt-get"):
+            output = subprocess.check_output(["bash", "-c", script, "sudo", tool, "-s", "check"], text=True)
+            self.assertEqual(output.split()[0], "apt-get")
+            self.assertEqual(output.split()[-1], "check")
+
     def hook(self, data):
         with tempfile.TemporaryDirectory() as tmp:
             protected = Path(tmp) / "protected"

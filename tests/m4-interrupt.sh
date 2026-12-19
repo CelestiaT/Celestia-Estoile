@@ -36,7 +36,7 @@ work=files/m4/$candidate
 device() { adb -s "$serial" shell -T "$@"; }
 device "! pidof $app"
 hash=$(sha256sum "$root/interruption.deb" | cut -d' ' -f1)
-device "run-as $app sh -c 'cd $work && test -f .ready && test ! -e run/estoile/wayland-1 &&
+device "run-as $app sh -c 'cd $work && test ! -e .imported && test -f .ready && test ! -e run/estoile/wayland-1 &&
     test ! -e tmp/interrupt-started && test ! -e var/lib/dpkg/info/estoile-interrupt-test.list &&
     cat >tmp/interruption.deb && echo \"$hash  tmp/interruption.deb\" | sha256sum -c -'" <"$root/interruption.deb"
 device am instrument -w -e candidate "$candidate" "$app/.InterruptedInstallTest" >"$tmp/instrument.log" 2>&1 &

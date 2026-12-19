@@ -1,6 +1,6 @@
 # M4 · 统一 Linux 系统与软件包管理
 
-2026-12-19，基于 Celestia-Estoile `56c2c93`、DroidDeck `effe93d04`，交叉检查相邻工作树 `d7898360e`。**已确认采用固定 Debian Sid 快照，Experimental 仅允许受控 Plasma 子集。** 第 1 至 7 节为实施方案。[第 8 节](#8-m4a-与-m4b-首轮结果)和第 9 节记录实际进度。
+2026-12-19，基于 Celestia-Estoile `56c2c93`、DroidDeck `effe93d04`，交叉检查相邻工作树 `d7898360e`。**已确认采用固定 Debian Sid 快照，Experimental 仅允许受控 Plasma 子集。** 第 1 至 7 节为实施方案。第 8 至 13 节为分阶段记录，当前日用状态见[第 14 节](#14-m4f-日用桌面)。
 
 ## 1. 已确定的目标
 
@@ -343,7 +343,7 @@ DroidDeck effe93d04 的 LinuxRuntimeInstaller 通过 JOB_LOCK 协调安装与维
 
 Sid 调试入口与日用入口独立。新系统在独立目录离线展开，--new-slot 生成新目录名，按普通文件和链接估算空间并额外预留 2 GiB。各副本保留自己的 HOME，切换只更新 Android 私有区的 sid-selection，不搬移用户目录。M4f 前不让两个版本共用 Firefox、KDE 或 Krita 的配置库。回退后新文档保留在创建它的副本，重新进入该副本可以访问。
 
-选择「Sid 桌面 · 试启动与回退」后，Wayland 工作线程在独占会话内用 AtomicFile 记录试启动意图。检查目录名、规范路径、就绪标志、运行时包和调试 APK 内锁定的 11 个关键文件摘要。确认首帧已呈现、Plasma Shell 存活至少 2.5 秒并检查 KWin、Plasma Shell、KDED 和活动管理器的 D-Bus 服务后再记录为活动副本。上次未确认的副本不会自动重试。启动记录格式损坏时仍可手选。出现中断记录时，选择界面显示检查提示。切换不会删除原系统。更换基线或启动组件时须在审计后同步更新 app/src/debug/assets/sid-boot.sha256。
+选择「Sid 桌面 · 试启动与回退」后，Wayland 工作线程在独占会话内用 AtomicFile 记录试启动意图。检查目录名、规范路径、就绪标志、运行时包和调试 APK 内锁定的 11 个关键文件摘要。确认首帧已呈现、Plasma Shell 存活至少 2.5 秒并检查 KWin、Plasma Shell、KDED 和活动管理器的 D-Bus 服务后再记录为活动副本。上次未确认的副本不会自动重试。启动记录格式损坏时仍可手选。出现中断记录时，选择界面显示检查提示。切换不会删除原系统。更换基线或启动组件时须在审计后同步更新 app/src/main/assets/sid-boot.sha256。
 
 ### APT 维护
 
@@ -375,3 +375,49 @@ tests/m4-interrupt.sh 只用于空闲设备、已获取签名索引且非活动�
 - 主机 ARM64 副本完成真实安装、重装、卸载、错误签名及保护拦截，预演清单后重装 hello 和 KCalc 并核对 added。故障脚本返回 42，重复失败时记录保留，恢复后清空。配置冲突选择 N 保留用户文件，新版本保留为 .dpkg-dist。低空间使用模拟 stat，未填满真机。
 - DBY2-W00 独立副本 A 为原 Sid 试验版，B 为同基线新部署的恢复版。B 的普通文件校验通过。运行真实 Ghostty 在线安装，预演重放并清理测试应用。在 B 分别复现配置失败和 Android 强停，后者保留 dpkg 的编号更新文件和 half-configured 状态。通过独立诊断 shell 以 celestia 执行相同的 sudo apt recover 及 apply，核对 installed、审计和清单，移除测试包。首轮配置失败及 Ghostty 安装使用 m4.3，正式强停恢复使用 m4.4。
 - 强停前后两轮 A → B → A 均通过真实 WaylandActivity，B 新建的临时文档在回退后内容一致，A 无同名文件。测试通过后仅清除该临时文档。尚未人工验收启动器对话框。此轮更新验证同一 Sid 基线下的维护包升级和副本回退，不代表已验证跨日期的发行版升级、真实断电或完整用户资料迁移。未搭建长期签名发布服务，快照期限见第 12 节。
+
+## 14. M4f 日用桌面
+
+2026-12-19，DBY2-W00，0.18.0-dev。此前章节记录各阶段的历史状态。日用入口读取 files/m4/daily，维护菜单的单次启动不改变该文件。旧版 6.8 仍可单次启动，不支持 APT 写入。6.3 在 files/retired63 留档，不再位于运行目录。独立 Debian 13 终端和图形诊断入口收进维护区，M5 再移除。
+
+### 对照和取舍
+
+复核仓库内 DroidDeck effe93d04 的 LinuxRuntimeInstaller、RuntimeFileTree、SessionService、RuntimeInstallRollbackTest、RuntimeUserDataCarryTest 和 RuntimeRemovalTest，沿用第 13 节对 remember、restore 和登录自启动的对照。其安装器锁定维护工作，按标记迁移用户路径，失败则逆序搬回，保留未能搬回的唯一副本。此处 6.8 从直接解包切换到 dpkg 管理的文件树，源 HOME 保持原位，复制到空闲的 Sid 副本后回读比对。保留原 Sid HOME，独立发布日用指针，避免诊断试启动切换用户文件。只迁移 celestia 的 HOME，排除 .cache 与 .zcompdump，保留配置、历史和应用资料。Android 图形及缩放偏好通过覆盖安装保留。旧系统 root、etc、opt、usr/local 仅备份，不自动覆盖运行时、源、密钥或系统包。旧 6.8 未检测到额外 dpkg 手动包。直接解包的应用由新系统提供。用户自建链接或额外手动包需先复核。
+
+### 操作顺序
+
+仅适用于仍有三套旧目录的调试设备。先关闭应用及所有客体，迁移期间不要打开。确认设备序列号、空间、目标副本、备份位置。宿主工具检查 UID 进程和就绪标志，不能阻止其他人同时从设备启动应用。目标为用第 10 至 13 节流程准备好的非活动 Sid 副本，已安装快照版 estoile-apt。以下命令在仓库根目录执行，EXPORT 为首条命令输出的私有目录。备份包含明文私密数据，清理 build 前要转存。
+
+```sh
+python3 tools/m4-backup.py "$SERIAL"
+python3 tools/m4-backup.py --verify "$EXPORT"
+python3 tools/m4-migrate.py "$SERIAL" "$B" "$EXPORT" stage
+adb -s "$SERIAL" shell am instrument -w -e a "$B" -e b "$A" org.celestia.estoile/.SlotTest
+M4_CANDIDATE="$B" tests/apps68.sh "$SERIAL"
+python3 tests/plasma.py "$SERIAL" --candidate "$B" --apps
+python3 tools/m4-migrate.py "$SERIAL" "$B" "$EXPORT" publish
+adb -s "$SERIAL" shell am instrument -w -e launcher yes -e panels yes org.celestia.estoile/.FrameTest
+python3 tools/m4-migrate.py "$SERIAL" "$B" "$EXPORT" retire63
+```
+
+每项仪器测试需返回 INSTRUMENTATION_CODE -1。stage 逐项核对导出清单中的模式和普通文件 SHA-256，保留 home/before-import。若导入中断，保留原系统和所有临时目录，检查 .import-in-progress、home/importing、home/celestia 和 home/before-import，使用新的独立副本重做，切勿直接补写 .ready。publish 要求通过真实会话健康检查，发布前后都不覆盖既有日用标记。日用启动失败从维护区选择旧系统或其他副本。切换不会同步资料。长期回退前分别备份所有改动，离线保存并移走 files/m4/daily 后重开应用可恢复旧版入口。retire63 仅移动旧目录与相对链接，不释放磁盘空间。
+
+### 快照维护
+
+`python3 tools/m4-snapshot-check.py` 使用 DEBIAN_KEYRING 指定的可信密钥环或系统 Debian archive keyring，验证 Sid 与 Experimental 的发行签名、时间、发行套件、ARM64 索引及当前锁定摘要。传入 `--fetch YYYYMMDDTHHMMSSZ` 时将新候选下载到独立 build/snapshot-*，只输出待审查摘要。不得单独更新日用 APT 源。新基线需重新求解依赖、核验受保护组件和运行时补丁，更新锁文件、快照地址、索引目录及启动摘要，在新副本验证应用、APT 和回退后再推广。旧快照失效后 update、install、reinstall 受限，已安装的本地应用仍可运行。未提供托管签名服务或自动滚动更新。
+
+### 真机结果与边界
+
+- 旧版 6.8、6.3 与独立终端三个备份均已试恢复。原 6.8 HOME 迁移 559 个非缓存条目，文件权限与内容核验通过。日用为 desktop.75ecdd79，备用为 desktop.fBmjZbKK。按日用 → 备用 → 日用顺序完成启动健康检查和临时文件隔离验证。
+- 首次运行 FrameTest 的 launcher 模式时，应用数据目录别名使日用路径检查拒绝有效文件。改为从 canonicalFile 构造路径后，同一测试从 MainActivity 点击日用按钮，确认目标套接字与启动记录，采集 355 帧，指针移动的帧间隔超过 33 ms 的次数为零，隐藏并重建 Surface 前后两张 PixelCopy 的 SHA-256 相同。此数据仅对应这段操作。
+- Vulkan 100% / 125% 与 Qt 软件渲染分别采集 76 / 80 / 59 帧。两轮菜单和注销确认页测试均未发现 DMA-BUF 提前改写。KIO 应用测试启动 KWrite、Dolphin、Gwenview、Ghostty、Firefox 和 Krita，采集 333 帧。应用测试中切到 Android 主屏曾暂停客体，回到前台完成。确认 Krita 窗口。PTY 的两个 btop 入口、Neovim 写文件、FFmpeg 编码和 mpv 无窗口解码通过，未测 mpv 视频窗口或音频。
+- 125% 下的 KWin 设备枚举、启停、模拟触控和笔压映射以及 Plasma Keyboard 输入通过。PeripheralTest 通过真实 Activity 路径检查捕获稳定，合成键盘、移动、滚轮和中键事件由 QML 接收。尚未在新版本人工验证实体外设、笔迹和长时间使用。
+- 原 sudo apt check 报 Invalid operation check，estoile-apt 0.18.0+m4.5 将 check 分发到 apt-get。真机复测依赖检查、安装预演与 dpkg 审计通过。主机验证当前两份签名索引，未在此轮下载新日期的快照。
+- 在迁移后的 Sid 通过交互式 Ghostty / Zsh 在线更新索引、安装 hello 和 KCalc。重启会话，确认 hello 可运行、KCalc 在 KDE 缓存中，重装并再次启动。最后卸载，核对文件和菜单缓存消失、added 清单清理、审计为空。测试终端按脚本在成功标记后关闭。
+- 调试 APK 的 SHA-256 为 `97be3dbc722620390049ab78a09fe82be39f0cd22240403e016ef4e3be5fa8fa`。APK 只包含引导资源，尚未提供面向全新设备的完整桌面一键安装。后续 M5 移除独立终端前须先重新导出其最新资料。
+
+### 迁移后的备份
+
+退出应用再运行 `python3 tools/m4-backup.py --daily "$SERIAL"`，用 `python3 tools/m4-backup.py --verify "$EXPORT"` 复核。导出当前 celestia HOME（排除 .cache）、etc、dpkg 状态、APT 扩展状态、维护记录和用户软件清单，排除当前快照索引。该备份用于在匹配基线上恢复资料，不包括完整系统、其他副本和 Android 应用偏好。不得用旧 dpkg 状态直接覆盖另一套系统。备份为明文，在清理 build 前须妥善转存。
+
+真机日用导出共 1,276 条，包含 1,135 个已安装包的状态，试恢复通过。与迁移前相比，.zshrc、mimeapps.list、kdeglobals、kwinrc 四项 SHA-256 均一致。

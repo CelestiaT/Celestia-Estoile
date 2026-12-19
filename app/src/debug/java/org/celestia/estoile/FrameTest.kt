@@ -20,18 +20,31 @@ import kotlin.math.sin
 class FrameTest : Instrumentation() {
     private var bitmap = false
     private var panels = false
+    private var launcher = false
     private var stress = false
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         bitmap = arguments?.getString("path") == "bitmap"
         panels = arguments?.getString("panels") == "yes"
+        launcher = arguments?.getString("launcher") == "yes"
         stress = arguments?.getString("stress") == "yes"
         start()
     }
 
     override fun onStart() {
         val result = Bundle()
-        val activity = startActivitySync(Intent(targetContext, WaylandActivity::class.java)
+        val daily = DesktopSlots.daily(targetContext)
+        val activity = if (launcher) {
+            requireNotNull(daily)
+            val main = startActivitySync(Intent(targetContext, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            val monitor = addMonitor(WaylandActivity::class.java.name, null, false)
+            runOnMainSync {
+                val button = main.window.decorView.findViewWithTag<View>("dailyDesktop")
+                check(button.isShown && button.performClick())
+            }
+            waitForMonitorWithTimeout(monitor, 8000) as WaylandActivity
+        } else startActivitySync(Intent(targetContext, WaylandActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             .putExtra("kwin", true).putExtra("plasma", true)
             .putExtra("bitmapTest", bitmap)) as WaylandActivity
@@ -55,6 +68,12 @@ class FrameTest : Instrumentation() {
         var scene: File? = null
         val code = try {
             SystemClock.sleep(12000)
+            if (daily != null) {
+                val state = DesktopSlots.read(targetContext)
+                check(state.active == daily && state.booting.isEmpty())
+                check(File(PlasmaProfile.root(targetContext, daily), "run/estoile/wayland-1").exists())
+                result.putString("daily", daily)
+            }
             if (panels) {
                 fun key(code: Int) {
                     activity.send(7, 0, 0, code)
@@ -77,7 +96,7 @@ class FrameTest : Instrumentation() {
                 }
             }
             if (stress) {
-                val temp = File.createTempFile("paint", ".qml", File(PlasmaProfile.root(targetContext), "tmp"))
+                val temp = File.createTempFile("paint", ".qml", File(PlasmaProfile.root(targetContext, daily), "tmp"))
                 scene = temp
                 temp.writeText("""
                     import QtQuick
