@@ -40,6 +40,10 @@ fi
 project=$PWD
 cd "$root"
 guest dpkg -i /tmp/estoile-apt.deb
+if [[ ${3:-} == --archive ]]; then
+    source "$project/tests/m4-archive.sh"
+    exit 0
+fi
 guest_env=(DDNATV_USER=app USER=celestia)
 guest bash -se <<'GUEST'
 export PATH=/usr/local/bin:$PATH

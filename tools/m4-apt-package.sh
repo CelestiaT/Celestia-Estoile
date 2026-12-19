@@ -13,7 +13,7 @@ pkg=$root/estoile-apt
 mkdir -p "$pkg"/{DEBIAN,usr/share/estoile,usr/lib/estoile}
 cat >"$pkg/DEBIAN/control" <<'CONTROL'
 Package: estoile-apt
-Version: 0.18.0+m4.5
+Version: 0.18.0+m4.6
 Architecture: arm64
 Protected: yes
 Depends: estoile-plasma (= 0.17.0+m4.1), util-linux, shared-mime-info
@@ -28,6 +28,7 @@ install -Dm644 desktop/m4/apt/95estoile "$pkg/etc/apt/apt.conf.d/95estoile"
 echo /etc/apt/apt.conf.d/95estoile >"$pkg/DEBIAN/conffiles"
 if [[ ${3:-} == --snapshot ]]; then
     install -m644 desktop/m4/apt/sid.sources "$pkg/usr/share/estoile/"
+    (cd "$pkg/usr/share/estoile" && sha256sum sid.sources >sid.sources.sha256)
     install -m644 desktop/m4/apt/snapshot "$pkg/usr/lib/estoile/"
     install -m644 desktop/m4/apt/96estoile-snapshot "$pkg/etc/apt/apt.conf.d/"
     awk '$2=="build/k68/sid.release" {print $1}' desktop/m4.sha256 >"$pkg/usr/share/estoile/sid.sha256"

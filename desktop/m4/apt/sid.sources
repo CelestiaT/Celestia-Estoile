@@ -4,5 +4,6 @@ Suites: sid
 Components: main
 Architectures: arm64
 Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+Check-Valid-Until: no
 By-Hash: no
 PDiffs: no

@@ -19,4 +19,4 @@ while read -r name hash file version; do
     fi
     echo "$hash  $dest" | sha256sum -c -
 done <desktop/m4/apt-test.lock
-echo 'deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg by-hash=no] file:/srv/sid sid main' >"$tmp/etc/apt/sources.list.d/estoile-test.list"
+echo 'deb [check-valid-until=no signed-by=/usr/share/keyrings/debian-archive-keyring.gpg by-hash=no] file:/srv/sid sid main' >"$tmp/etc/apt/sources.list.d/estoile-test.list"

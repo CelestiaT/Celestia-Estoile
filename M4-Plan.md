@@ -404,7 +404,7 @@ python3 tools/m4-migrate.py "$SERIAL" "$B" "$EXPORT" retire63
 
 ### 快照维护
 
-`python3 tools/m4-snapshot-check.py` 使用 DEBIAN_KEYRING 指定的可信密钥环或系统 Debian archive keyring，验证 Sid 与 Experimental 的发行签名、时间、发行套件、ARM64 索引及当前锁定摘要。传入 `--fetch YYYYMMDDTHHMMSSZ` 时将新候选下载到独立 build/snapshot-*，只输出待审查摘要。不得单独更新日用 APT 源。新基线需重新求解依赖、核验受保护组件和运行时补丁，更新锁文件、快照地址、索引目录及启动摘要，在新副本验证应用、APT 和回退后再推广。旧快照失效后 update、install、reinstall 受限，已安装的本地应用仍可运行。未提供托管签名服务或自动滚动更新。
+`python3 tools/m4-snapshot-check.py` 使用 DEBIAN_KEYRING 指定的可信密钥环或系统 Debian archive keyring，验证 Sid 与 Experimental 的发行签名、时间、发行套件、ARM64 索引及当前锁定摘要。传入 `--fetch YYYYMMDDTHHMMSSZ` 时将新候选下载到独立 build/snapshot-*，只输出待审查摘要。不得单独更新日用 APT 源。新基线需重新求解依赖、核验受保护组件和运行时补丁，更新锁文件、快照地址、索引目录及启动摘要，在新副本验证应用、APT 和回退后再推广。M4.1 之前，旧快照失效后 update、install、reinstall 受限。当前策略见第 15 节。未提供托管签名服务或自动滚动更新。
 
 ### 真机结果与边界
 
@@ -421,3 +421,30 @@ python3 tools/m4-migrate.py "$SERIAL" "$B" "$EXPORT" retire63
 退出应用再运行 `python3 tools/m4-backup.py --daily "$SERIAL"`，用 `python3 tools/m4-backup.py --verify "$EXPORT"` 复核。导出当前 celestia HOME（排除 .cache）、etc、dpkg 状态、APT 扩展状态、维护记录和用户软件清单，排除当前快照索引。该备份用于在匹配基线上恢复资料，不包括完整系统、其他副本和 Android 应用偏好。不得用旧 dpkg 状态直接覆盖另一套系统。备份为明文，在清理 build 前须妥善转存。
 
 真机日用导出共 1,276 条，包含 1,135 个已安装包的状态，试恢复通过。与迁移前相比，.zshrc、mimeapps.list、kdeglobals、kwinrc 四项 SHA-256 均一致。
+
+## 15. M4.1 固定快照长期使用
+
+2026-12-19，维护包 `estoile-apt 0.18.0+m4.6`。本节取代第 8 至 14 节有关日用快照到期停用的描述。Android 版本仍为 0.18.0-dev。
+
+### 对照与决策
+
+复核仓库内 DroidDeck effe93d04 的 tools/ubuntu/setup.sh、apt/apt.conf.d/50droiddeck、overlay-runtime 中的 apt、apt-get、sudo、remember、restore 和 overlay-desktop 登录自启动。DroidDeck 为 Ubuntu 在线源正常更新索引，用本地仓库优先级和 hold 保护定制包，普通用户写操作经 NativeGuest 身份切换，更新和安装后记录源及手动包。恢复时尝试重新获取在线索引。此路径没有固定历史发行元数据的到期回归。沿用其普通用户入口与维护子进程分离方式。Celestia 保留单一受控源、APT 锁、预安装保护和独立暂存，避免将时间豁免传播给其他源。
+
+- 仅打包在 /usr/share/estoile/sid.sources 中的 20261218T140000Z 归档使用 Check-Valid-Until: no。离线测试镜像在校验同一份锁定索引后也仅对该条目设置豁免。无全局时间开关，保留 HTTPS、Debian 签名、发行日期、包哈希和受保护包策略。
+- Ghostty → sudo → transaction → snapshot → APT。update、install、reinstall 先核对源配置摘要。更新到临时目录，失败清理临时数据。校验锁定的 InRelease 和其中记录的未压缩 ARM64 Packages SHA-256。安装与重装复查本地索引。已有索引异常时停止操作，避免静默替换。主机检查已锁定归档时报告上游到期状态，使用 --fetch 审查新基线时仍拒绝过期元数据。
+- 归档必须仍可访问且能通过验证。固定索引可重现当日包版本，无法发现后续安全更新。遇到浏览器等重要安全更新应提前评估新基线，按第 14 节分副本验证。请勿把日用源改为滚动 Sid 或在全局关闭时间校验。该机制不隔离共享 Android UID 下可写入系统文件的恶意程序。
+
+### 复现
+
+```sh
+export QEMU_AARCH64=$PWD/build/usr/bin/qemu-aarch64
+python3 tests/m4-snapshot.py
+tools/m4-apt-package.sh "$CORE" "$DESKTOP" --snapshot
+# DEB 取上一条命令最后一行。测试需要已准备好 build/cross。
+tests/m4-apt-host.sh "$DESKTOP" "$DEB" --archive
+# 在桌面关闭、没有待恢复事务时更新指定副本
+tools/m4-snapshot-stage.sh "$SERIAL" "$SLOT" "$DEB"
+```
+
+- 主机 ARM64 副本在临时目录使用本地签名镜像。仅在测试进程将实时时钟模拟到 2027-01-01 UTC。独立的默认配置对照组报 expired，归档组更新成功，完成 hello 安装、运行、重装和卸载。更改 InRelease 后 sqv 拒绝签名。脚本级负例覆盖源被改动、索引缺失、内容变化、网络失败、未来日期及新候选过期。
+- DBY2-W00 保持实际系统时间。日用 desktop.75ecdd79 从 m4.5 更新至 m4.6。通过交互式 Ghostty 和 Zsh 在线更新索引、安装 hello 与 KCalc，重启后检查命令及菜单缓存、重装和启动，最后卸载。三轮返回成功。再次核对测试包已移除、无待恢复事务、added 为空，sudo apt check 和 dpkg --audit 通过。备用副本未更新。未来时间下的网络可用性未验证。

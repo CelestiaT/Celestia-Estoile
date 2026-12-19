@@ -1,13 +1,24 @@
 #!/bin/bash
 # Sourced by transaction under the maintenance lock. Do not publish partial lists.
 lists=/var/lib/estoile/sid-20261218
+if [[ $op == update || $op == install || $op == reinstall ]]; then
+    (cd /usr/share/estoile && sha256sum --quiet -c sid.sources.sha256) || {
+        echo "Unexpected Sid source configuration" >&2
+        exit 1
+    }
+fi
 verify_release() {
     local releases=("$1"/*_dists_sid_InRelease) indexes=("$1"/*_dists_sid_main_binary-arm64_Packages*)
     [[ ${#releases[@]} == 1 && ${#indexes[@]} == 1 && -s ${indexes[0]} ]] || return 1
     echo "$(cat /usr/share/estoile/sid.sha256)  ${releases[0]}" | sha256sum --quiet -c - || return 1
-    local until
-    until=$(sed -n 's/^Valid-Until: //p' "${releases[0]}")
-    [[ -n $until ]] && [[ $(date -u -d "$until" +%s) -gt $(date +%s) ]]
+    # Only a byte-identical historical release may outlive Valid-Until.
+    # Keep the future-date check even when reusing an already published list.
+    local issued index_hash
+    issued=$(sed -n 's/^Date: //p' "${releases[0]}")
+    [[ -n $issued ]] && issued=$(date -u -d "$issued" +%s) && (( issued <= $(date +%s) )) || return 1
+    index_hash=$(awk 'length($1) == 64 && $3 == "main/binary-arm64/Packages" {print $1}' "${releases[0]}")
+    [[ $index_hash =~ ^[a-f0-9]{64}$ && ${indexes[0]} == *_Packages ]] || return 1
+    echo "$index_hash  ${indexes[0]}" | sha256sum --quiet -c -
 }
 if [[ $op == update ]]; then
     mkdir -p /var/lib/estoile
@@ -15,7 +26,7 @@ if [[ $op == update ]]; then
     trap 'rm -rf -- "$stage"' EXIT
     mkdir "$stage/partial"
     "/usr/bin/$tool" -o Dir::State::lists="$stage/" -o APT::Update::Error-Mode=any update "$@"
-    verify_release "$stage" || { echo "Wrong or expired Sid snapshot" >&2; exit 1; }
+    verify_release "$stage" || { echo "Sid snapshot integrity or date check failed" >&2; exit 1; }
     # The release is immutable. Keep the current generation for concurrent readers.
     if [[ ! -e $lists ]]; then mv -T "$stage" "$lists"; fi
     verify_release "$lists" || { echo "Existing snapshot needs recovery" >&2; exit 1; }
@@ -23,5 +34,5 @@ if [[ $op == update ]]; then
     exit 0
 fi
 if [[ $op == install || $op == reinstall ]]; then
-    verify_release "$lists" || { echo "Missing or expired Sid snapshot. Run sudo apt update." >&2; exit 1; }
+    verify_release "$lists" || { echo "Missing or invalid Sid snapshot. Check the clock and index." >&2; exit 1; }
 fi

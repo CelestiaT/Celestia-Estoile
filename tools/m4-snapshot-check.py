@@ -24,14 +24,16 @@ def check(directory, suite, keyring, now, fetch=None):
     if field("Origin") != "Debian" or field("Suite") != ("unstable" if suite == "sid" else suite):
         raise ValueError("unexpected distribution")
     until = parsedate_to_datetime(field("Valid-Until"))
-    if not parsedate_to_datetime(field("Date")) <= now < until:
+    # Existing archives must match the reviewed pins below. New baselines
+    # still require fresh upstream metadata before review.
+    if parsedate_to_datetime(field("Date")) > now or (fetch and now >= until):
         raise ValueError("expired or future release")
     sha, = re.findall(r"^ ([a-f0-9]{64})\s+\d+ " + re.escape(path) + "$", data, re.M)
     if fetch:
         fetch(suite, path, index)
     if hashlib.sha256(index.read_bytes()).hexdigest() != sha:
         raise ValueError("wrong package index")
-    print(suite, "valid until", until, "remaining", until - now)
+    print(suite, "upstream Valid-Until", until, "expired" if now >= until else "current")
 
 
 def main():
