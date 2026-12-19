@@ -301,7 +301,8 @@ internal class KWinSession(
                 val height = width * 5 / 8
                 check(bridge.open("$run/wayland-0",width,height,fd.fd, if (preview) Os.stat("/dev/kgsl-3d0").st_rdev else 0, previewScale) == 0)
                 val kwin = launch("kwin_wayland","--wayland-display","wayland-0","--socket","wayland-1",
-                    "--width",width.toString(),"--height",height.toString(),"--no-lockscreen","--no-global-shortcuts",
+                    "--width",width.toString(),"--height",height.toString(),"--no-lockscreen",
+                    *(if (preview) emptyArray() else arrayOf("--no-global-shortcuts")),
                     *(if (preview) arrayOf("--inputmethod", "/usr/bin/plasma-keyboard") else emptyArray()))
                 render(kwin, File(logs,"kwin_wayland.log"))
             } finally {

@@ -360,7 +360,9 @@ adb -s "$SERIAL" shell am instrument -w -e preview 68 -e apps krita org.celestia
 
 ### 外接鼠标和键盘
 
-从 0.15.1-dev 起，KWin 桌面区域使用 Linux 光标。Android 顶栏仍显示系统指针。鼠标支持左右键、中键和滚轮。物理键盘优先使用 Linux 扫描码，缺少扫描码时回退到常用 Android 键码。键盘布局和长按重复由 Linux 会话处理。Android 拦截的系统快捷键可能无法传入桌面。窗口失焦、应用暂停或键盘断连时释放按键。
+0.15.2-dev 的 Plasma 桌面在单窗口前台发现外接鼠标时自动请求 Android 指针捕获。此时 Linux 光标限制在桌面内，触摸顶栏「释放鼠标」可恢复 Android 指针，再点「捕获鼠标」重新启用。失焦、暂停或断开鼠标时释放捕获。部分系统在未捕获时会将滚轮改写成光标移动，把中键改写成返回。捕获期间，虚拟键盘发出的非虚拟硬键 Back 也会按中键处理。滚轮只发送 Wayland 轴事件，左右中三键分别跟踪按下和释放。
+
+Plasma 6.8 已启用 KWin 全局快捷键。若 Android 拦截 Win，点「输入设备」勾选「右 Ctrl 作为 Super」并应用。此选项默认关闭，开启后左 Ctrl 仍可正常使用。物理键盘优先使用 Linux 扫描码，缺少扫描码时回退到常用 Android 键码。键盘布局和长按重复由 Linux 会话处理。Android 拦截的系统快捷键可能无法传入桌面。窗口失焦、应用暂停或键盘断连时释放按键。
 
 保存工作并退出桌面后可运行以下回归测试。无线调试时，SERIAL 使用 adb devices 列出的无线设备地址。
 
@@ -368,4 +370,4 @@ adb -s "$SERIAL" shell am instrument -w -e preview 68 -e apps krita org.celestia
 adb -s "$SERIAL" shell am instrument -w org.celestia.estoile/.PeripheralTest
 ```
 
-测试在实际 Android Activity 和 Plasma 6.8.4 会话中合成 Android 输入事件，检查桌面 Surface 的隐藏指针设置、Qt Quick 文本框中的 Ctrl+A、Shift、字母、数字、标点、退格、回车和向上滚轮。测试只输出固定的成功标记。还需用实物确认系统光标绘制和蓝牙设备发送的按键。
+测试在实际 Android Activity 和 Plasma 6.8.4 会话中合成 Android 输入事件，检查桌面 Surface 的隐藏指针设置、Qt Quick 文本框中的 Ctrl+A、Shift、字母、数字、标点、退格、回车和向上滚轮。测试故意偏移滚轮坐标，检查 Qt 接收滚动时的指针位置，并验证鼠标来源的 Android Back 能触发 Qt 中键点击。最后合成一次 Super，在应用私有缓存 `plasma68/peripheral.png` 保存桌面画面，供人工确认启动器是否打开。实体键鼠还需要单独验证 Android 的事件分发。

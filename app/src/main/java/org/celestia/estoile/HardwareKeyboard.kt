@@ -8,13 +8,15 @@ import android.view.KeyEvent.*
 /** Keep physical key positions intact so KWin owns the layout and auto-repeat. */
 internal class HardwareKeyboard(private val send: (Int, Boolean) -> Unit) :
     InputManager.InputDeviceListener {
+    var rightCtrlAsMeta = false
     private val held = linkedMapOf<Int, MutableSet<Int>>()
 
     fun dispatch(event: KeyEvent): Boolean {
         if (event.action != ACTION_DOWN && event.action != ACTION_UP) return false
         if (!event.isFromSource(InputDevice.SOURCE_KEYBOARD) || event.isFromSource(InputDevice.SOURCE_GAMEPAD))
             return false
-        val code = evdev(event) ?: return false
+        val raw = evdev(event) ?: return false
+        val code = if (rightCtrlAsMeta && raw == 97) 125 else raw
         val id = event.deviceId
         if (event.action == ACTION_DOWN) {
             val keys = held.getOrPut(id) { linkedSetOf() }

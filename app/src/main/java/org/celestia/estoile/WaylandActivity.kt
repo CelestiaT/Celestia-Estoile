@@ -78,7 +78,46 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
     private var area = Rect()
     private var refresh = false
     private var finger = -1
-    private var button = 0
+    private var buttons = 0
+    private val traceMouse by lazy { File(cacheDir, "trace-mouse").exists() }
+    private var captureEnabled = true
+    private var resumed = false
+    private var captureToggle: Button? = null
+    private var relativeX = 0f
+    private var relativeY = 0f
+    private val mouseListener = object : InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(id: Int) = syncCapture()
+        override fun onInputDeviceChanged(id: Int) = syncCapture()
+        override fun onInputDeviceRemoved(id: Int) {
+            updateButtons(0)
+            syncCapture()
+        }
+    }
+
+    private fun syncCapture() {
+        if (!plasma) return
+        val mouse = InputDevice.getDeviceIds().any { id ->
+            val d = InputDevice.getDevice(id)
+            // Android changes the device source on capture and notifies the listener.
+            d != null && d.isExternal && !d.isVirtual && (d.supportsSource(InputDevice.SOURCE_MOUSE) ||
+                d.supportsSource(InputDevice.SOURCE_MOUSE_RELATIVE))
+        }
+        captureToggle?.visibility = if (mouse) View.VISIBLE else View.GONE
+        val want = mouse && captureEnabled && resumed && hasWindowFocus() && !isInMultiWindowMode
+        val decor = window.decorView
+        if (want != decor.hasPointerCapture()) {
+            if (want) decor.requestPointerCapture() else decor.releasePointerCapture()
+        }
+    }
+
+    override fun onPointerCaptureChanged(hasCapture: Boolean) {
+        super.onPointerCaptureChanged(hasCapture)
+        captureToggle?.text = if (hasCapture) "释放鼠标" else "捕获鼠标"
+        relativeX = 0f
+        relativeY = 0f
+        updateButtons(0)
+    }
+
     private var lastX = 0
     private var lastY = 0
     @Volatile private var stopped = false
@@ -123,6 +162,14 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                     }
                 }
             })
+            if (plasma) addView(Button(context).apply {
+                text = "捕获鼠标"
+                captureToggle = this
+                setOnClickListener {
+                    captureEnabled = !window.decorView.hasPointerCapture()
+                    syncCapture()
+                }
+            })
             if (preview) addView(Button(context).apply {
                 text = "输入设备"
                 setOnClickListener {
@@ -130,13 +177,19 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                         val enabled = desktop.inputEnabled()
                         runOnUiThread {
                             if (isFinishing || isDestroyed) return@runOnUiThread
+                            var remap = hardware.rightCtrlAsMeta
                             android.app.AlertDialog.Builder(this@WaylandActivity)
                                 .setTitle("桌面输入设备")
-                                .setMultiChoiceItems(arrayOf("触摸屏", "M-Pencil"), enabled) { _, i, checked ->
-                                    enabled[i] = checked
+                                .setMultiChoiceItems(arrayOf("触摸屏", "M-Pencil", "右 Ctrl 作为 Super"), enabled + hardware.rightCtrlAsMeta) { _, i, checked ->
+                                    if (i == 2) remap = checked else enabled[i] = checked
                                 }
                                 .setNeutralButton("全部启用") { _, _ -> onDesktop { it.setInputEnabled(true, true) } }
-                                .setPositiveButton("应用") { _, _ -> onDesktop { it.setInputEnabled(enabled[0], enabled[1]) } }
+                                .setPositiveButton("应用") { _, _ ->
+                                    hardware.releaseAll()
+                                    hardware.rightCtrlAsMeta = remap
+                                    getPreferences(MODE_PRIVATE).edit().putBoolean("rightCtrlMeta", remap).apply()
+                                    onDesktop { it.setInputEnabled(enabled[0], enabled[1]) }
+                                }
                                 .setNegativeButton("取消", null).show()
                         }
                     }
@@ -159,8 +212,11 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
             // toolbar and keyboard overlay with their normal host cursors.
             view.pointerIcon = PointerIcon.getSystemIcon(this, PointerIcon.TYPE_NULL)
             view.setOnGenericMotionListener { _, event ->
-                if (event.actionMasked == MotionEvent.ACTION_SCROLL &&
-                    event.isFromSource(InputDevice.SOURCE_MOUSE)) handle(event) else false
+                if (event.isFromSource(InputDevice.SOURCE_MOUSE) && when (event.actionMasked) {
+                        MotionEvent.ACTION_SCROLL, MotionEvent.ACTION_BUTTON_PRESS,
+                        MotionEvent.ACTION_BUTTON_RELEASE -> true
+                        else -> false
+                    }) handle(event) else false
             }
         }
         display.addView(view, FrameLayout.LayoutParams(-1, -1))
@@ -172,6 +228,10 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
             display.addView(keyboard, FrameLayout.LayoutParams(-1, keyHeight, Gravity.BOTTOM))
         }
         setContentView(column)
+        if (plasma) {
+            hardware.rightCtrlAsMeta = getPreferences(MODE_PRIVATE).getBoolean("rightCtrlMeta", false)
+            window.decorView.setOnCapturedPointerListener { _, e -> handle(e) }
+        }
         view.requestFocus()
         worker.execute {
             try {
@@ -244,24 +304,43 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onResume() {
         super.onResume()
+        resumed = true
+        if (plasma) getSystemService(InputManager::class.java).registerInputDeviceListener(mouseListener, null)
+        syncCapture()
         if (kwin) getSystemService(InputManager::class.java).registerInputDeviceListener(hardware, null)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus) hardware.releaseAll()
+        syncCapture()
+        if (!hasFocus) {
+            hardware.releaseAll()
+            updateButtons(0)
+        }
     }
 
     override fun onPause() {
+        resumed = false
+        if (plasma) getSystemService(InputManager::class.java).unregisterInputDeviceListener(mouseListener)
+        syncCapture()
         if (kwin) getSystemService(InputManager::class.java).unregisterInputDeviceListener(hardware)
         hardware.releaseAll()
         keyboard?.reset()
         pen.leave()
         if (finger >= 0) send(3, 0, 0)
-        if (button != 0) send(6, lastX, lastY, button)
+        updateButtons(0)
         finger = -1
-        button = 0
         super.onPause()
+    }
+
+    // Android may send both DOWN/UP and BUTTON_PRESS/RELEASE for a single click.
+    private fun updateButtons(state: Int) {
+        val changed = buttons xor state
+        for (index in 0..2) {
+            val mask = 1 shl index
+            if (changed and mask != 0) send(if (state and mask != 0) 5 else 6, lastX, lastY, 272 + index)
+        }
+        buttons = state
     }
 
     private fun handle(e: MotionEvent): Boolean {
@@ -276,12 +355,37 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                 return true
             }
         }
+        val relative = e.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE)
+        if (relative || e.isFromSource(InputDevice.SOURCE_MOUSE)) {
+            if (traceMouse && action != MotionEvent.ACTION_HOVER_MOVE && action != MotionEvent.ACTION_MOVE)
+                Log.i(TAG, "mouse action=$action state=${e.buttonState} button=${e.actionButton} wheel=${e.getAxisValue(MotionEvent.AXIS_VSCROLL)}")
+            if (action == MotionEvent.ACTION_SCROLL) {
+                // Wheel coordinates may be stale. Keep the last real pointer position.
+                val vertical = -e.getAxisValue(MotionEvent.AXIS_VSCROLL)
+                val horizontal = e.getAxisValue(MotionEvent.AXIS_HSCROLL)
+                if (vertical != 0f) send(9, lastX, lastY, (vertical * 2560).toInt())
+                if (horizontal != 0f) send(10, lastX, lastY, (horizontal * 2560).toInt())
+                return true
+            }
+        }
         val i = if (action == MotionEvent.ACTION_MOVE && finger >= 0)
             e.findPointerIndex(finger) else e.actionIndex
         if (i < 0) return true
+        if (relative) {
+            if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_HOVER_MOVE) {
+                relativeX += e.x * W / area.width()
+                relativeY += e.y * H / area.height()
+                lastX = (lastX + relativeX.toInt()).coerceIn(0, W - 1)
+                lastY = (lastY + relativeY.toInt()).coerceIn(0, H - 1)
+                relativeX -= relativeX.toInt()
+                relativeY -= relativeY.toInt()
+                send(4, lastX, lastY)
+            } else mouseButtons(e)
+            return true
+        }
         val px = e.getX(i).toInt()
         val py = e.getY(i).toInt()
-        if (!area.contains(px, py) && finger < 0 && button == 0) return true
+        if (!area.contains(px, py) && finger < 0 && buttons == 0) return true
         val x = ((px-area.left)*W/area.width()).coerceIn(0, W-1)
         val y = ((py-area.top)*H/area.height()).coerceIn(0, H-1)
         if (e.getToolType(i) == MotionEvent.TOOL_TYPE_FINGER) {
@@ -300,32 +404,36 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
             lastX = x
             lastY = y
             when (action) {
-                MotionEvent.ACTION_DOWN -> {
-                    button = when {
-                        e.buttonState and MotionEvent.BUTTON_SECONDARY != 0 -> 273
-                        e.buttonState and MotionEvent.BUTTON_TERTIARY != 0 -> 274
-                        else -> 272
-                    }
-                    send(5, x, y, button)
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (button != 0) {
-                    send(6, x, y, button)
-                    button = 0
-                }
-                MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_MOVE -> send(4, x, y)
-                MotionEvent.ACTION_SCROLL -> {
-                    val vertical = -e.getAxisValue(MotionEvent.AXIS_VSCROLL)
-                    val horizontal = e.getAxisValue(MotionEvent.AXIS_HSCROLL)
-                    if (vertical != 0f) send(9, x, y, (vertical * 2560).toInt())
-                    if (horizontal != 0f) send(10, x, y, (horizontal * 2560).toInt())
-                }
+                MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_MOVE -> send(4, x, y)
+                else -> mouseButtons(e)
             }
         }
         return true
     }
 
+    private fun mouseButtons(e: MotionEvent) {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> updateButtons(e.buttonState.takeIf { it != 0 } ?: MotionEvent.BUTTON_PRIMARY)
+            MotionEvent.ACTION_BUTTON_PRESS -> updateButtons(e.buttonState or e.actionButton)
+            MotionEvent.ACTION_BUTTON_RELEASE -> updateButtons(e.buttonState and e.actionButton.inv())
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> updateButtons(0)
+        }
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (kwin) return hardware.dispatch(event) || super.dispatchKeyEvent(event)
+        if (kwin) {
+            if (traceMouse && event.keyCode in listOf(KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_META_LEFT, KeyEvent.KEYCODE_META_RIGHT))
+                Log.i(TAG, "control key=${event.keyCode} scan=${event.scanCode} source=${event.source} device=${event.deviceId} action=${event.action}")
+            if (event.keyCode == KeyEvent.KEYCODE_BACK && (event.isFromSource(InputDevice.SOURCE_MOUSE) ||
+                    event.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE) ||
+                    (window.decorView.hasPointerCapture() && event.deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD &&
+                        event.flags and KeyEvent.FLAG_VIRTUAL_HARD_KEY == 0))) {
+                val middle = MotionEvent.BUTTON_TERTIARY
+                updateButtons(if (event.action == KeyEvent.ACTION_DOWN) buttons or middle else buttons and middle.inv())
+                return true
+            }
+            return hardware.dispatch(event) || super.dispatchKeyEvent(event)
+        }
         if (dma) return super.dispatchKeyEvent(event)
         val code = when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> 105

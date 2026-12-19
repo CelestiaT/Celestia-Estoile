@@ -40,12 +40,24 @@ class PeripheralTest : Instrumentation() {
                     }
                     MouseArea {
                         anchors.fill: parent
-                        onWheel: (wheel) => { if (wheel.angleDelta.y > 0) console.log("wheel-ok") }
+                        acceptedButtons: Qt.MiddleButton
+                        onClicked: console.log("middle-ok")
+                        onWheel: (wheel) => { if (wheel.angleDelta.y > 0 && Math.abs(wheel.y - height/2) < 10) console.log("wheel-ok") }
                     }
                     Component.onCompleted: console.log("ready")
                 }
             """.trimIndent())
             SystemClock.sleep(13000)
+            val mouseAttached = InputDevice.getDeviceIds().asSequence().mapNotNull { InputDevice.getDevice(it) }
+                .any { it.isExternal && !it.isVirtual && (it.supportsSource(InputDevice.SOURCE_MOUSE) ||
+                    it.supportsSource(InputDevice.SOURCE_MOUSE_RELATIVE)) }
+            if (mouseAttached && !activity.isInMultiWindowMode) {
+                repeat(6) {
+                    runOnMainSync { check(activity.window.decorView.hasPointerCapture()) { "Mouse capture lost" } }
+                    SystemClock.sleep(120)
+                }
+                result.putString("capture", "stable")
+            }
             log.writeText("")
             activity.onDesktop { it.launch("qml6", "/tmp/${file.name}", report = "peripheral") }
             fun awaitLog(marker: String) {
@@ -58,11 +70,14 @@ class PeripheralTest : Instrumentation() {
             awaitLog("ready")
             SystemClock.sleep(1200)
             val view = activity.desktopView
+            val width = PlasmaProfile.width(targetContext)
+            runOnMainSync { activity.send(4, width/2, width*5/16) }
+            SystemClock.sleep(300)
             runOnMainSync {
                 check(view.pointerIcon == PointerIcon.getSystemIcon(activity, PointerIcon.TYPE_NULL))
                 val coords = MotionEvent.PointerCoords().apply {
                     x = view.width / 2f
-                    y = view.height / 2f
+                    y = view.height / 4f // intentionally stale wheel coordinates
                     setAxisValue(MotionEvent.AXIS_VSCROLL, 1f)
                 }
                 val props = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_MOUSE }
@@ -71,6 +86,16 @@ class PeripheralTest : Instrumentation() {
                     arrayOf(coords), 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0)
                 try { check(view.dispatchGenericMotionEvent(wheel)) } finally { wheel.recycle() }
             }
+            awaitLog("wheel-ok")
+            runOnMainSync {
+                for (action in listOf(ACTION_DOWN, ACTION_UP)) {
+                    val now = SystemClock.uptimeMillis()
+                    check(activity.dispatchKeyEvent(KeyEvent(now, now, action, KEYCODE_BACK, 0, 0,
+                        1234, 274, 0, InputDevice.SOURCE_MOUSE)))
+                }
+                check(!activity.isFinishing)
+            }
+            awaitLog("middle-ok")
             fun key(k: Int, scan: Int, action: Int) {
                 val now = SystemClock.uptimeMillis()
                 val event = KeyEvent(now, now, action, k, 0, 0, keyboard?.id ?: 1234, scan, 0, InputDevice.SOURCE_KEYBOARD)
@@ -94,7 +119,15 @@ class PeripheralTest : Instrumentation() {
             tap(KEYCODE_DEL, 14)
             tap(KEYCODE_ENTER, 28)
             awaitLog("keys-ok")
-            awaitLog("wheel-ok")
+            tap(KEYCODE_META_LEFT, 125)
+            SystemClock.sleep(1800)
+            val snap = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
+            val done = java.util.concurrent.CountDownLatch(1)
+            var status = -1
+            android.view.PixelCopy.request(view, snap, { status = it; done.countDown() }, android.os.Handler(android.os.Looper.getMainLooper()))
+            check(done.await(3, java.util.concurrent.TimeUnit.SECONDS) && status == android.view.PixelCopy.SUCCESS)
+            File(log.parentFile, "peripheral.png").outputStream().use { snap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            snap.recycle()
             Activity.RESULT_OK
         } catch (e: Throwable) {
             result.putString("failure", e.toString())
