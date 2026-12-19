@@ -2,9 +2,9 @@
 
 **当前开发优先级** 见 [M4 统一系统与 APT 计划](M4-Plan.md)。现有 Plasma 6.8 仍是直接展开的软件快照，暂勿在其中用 APT 安装、修复或升级。启动器的 APT 维护终端只管理独立测试环境。
 
-面向 Snapdragon 888 / Adreno 660 的横屏 Debian 13 桌面移植。0.16.0-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制、DMA-BUF 跨进程传递、Turnip 直接渲染到 Android HardwareBuffer、Wayland 单窗口输入、linux-dmabuf 连续呈现、Zink 桌面 OpenGL 窗口、嵌套 KWin 6 和 Qt Quick 中文窗口。现已在应用私有目录运行 Plasma 6 Wayland 桌面并从启动器打开「天光」。详见 [移植计划](Celestia-Estoile-Plan.md)。
+面向 Snapdragon 888 / Adreno 660 的横屏 Linux 桌面移植。已确定以固定 Debian Sid 快照构建下一版系统，独立终端仍为 Debian 13。0.16.0-dev 已在平板上验证 Debian 13 ARM64、交互式 Bash、APT、Turnip 离屏绘制、DMA-BUF 跨进程传递、Turnip 直接渲染到 Android HardwareBuffer、Wayland 单窗口输入、linux-dmabuf 连续呈现、Zink 桌面 OpenGL 窗口、嵌套 KWin 6 和 Qt Quick 中文窗口。现已在应用私有目录运行 Plasma 6 Wayland 桌面并从启动器打开「天光」。详见 [移植计划](Celestia-Estoile-Plan.md)。
 
-当前版本 0.17.0-dev，见 [M4 进度](M4-Plan.md)。
+当前版本 0.17.0-dev，见 [M4 进度](M4-Plan.md)。固定 Sid 的开发工具实测及复现命令见第 9 节，测试环境与日用桌面分开。
 
 ## 使用终端
 

@@ -1002,6 +1002,17 @@ static char **build_script_argv(const char *interp, const char *interp_arg, cons
     int n = 0;
     v[n++] = (char *)interp;
     if (has_arg) v[n++] = (char *)interp_arg;
+    // Node walks every ancestor of its entry point via lstat. A physical
+    // root prefix exposes ancestors outside the guest and breaks npm/npx.
+    // Both execve and posix_spawn use this builder. Keep host interpreters,
+    // external binds and relative script names unchanged.
+    const char *guest_interp = get_rootfs_subpath(interp);
+    const char *guest_script = get_rootfs_subpath(script);
+    if (guest_interp && guest_script &&
+        (!strcmp(guest_interp, "/usr/bin/node") ||
+         (!strcmp(guest_interp, "/usr/bin/env") && has_arg && !strcmp(interp_arg, "node")))) {
+        script = guest_script;
+    }
     v[n++] = (char *)script;
     for (int i = 1; i < argc; i++) v[n++] = argv[i];
     v[n] = NULL;

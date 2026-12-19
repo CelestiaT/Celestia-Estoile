@@ -4,11 +4,17 @@ cd "$(dirname "$0")/.."
 case ${1:-plasma68} in
     plasma68) export cache=build/k68/debs; lock=desktop/plasma68.lock ;;
     zsh) export cache=build/plasma-debs; lock=desktop/zsh.lock ;;
-    m4)
+    m4|m4-dev)
         export cache=build/m4/debs
         sha256sum -c desktop/m4.sha256
-        lock=build/m4/download.lock
-        cut -d' ' -f1-3 build/m4/system.lock >"$lock" ;;
+        manifest=build/m4/system.lock
+        if [[ $1 == m4-dev ]]; then
+            python3 tools/m4-addons.py
+            sha256sum -c desktop/m4-addons.sha256
+            manifest=build/m4/dev.lock
+        fi
+        lock=$manifest.download
+        cut -d' ' -f1-3 "$manifest" >"$lock" ;;
     *) exit 2 ;;
 esac
 mkdir -p "$cache"

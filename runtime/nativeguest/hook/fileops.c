@@ -758,7 +758,11 @@ char *getcwd(char *buf, size_t size) {
     char *res = orig_getcwd ? orig_getcwd(buf, size) : NULL;
     // CLI tools such as ncdu walk back up to / by name. Exposing the
     // Android prefix makes them traverse parents outside the guest.
-    if (res && getenv("ESTOILE_GUEST_CWD")) {
+    // Node resolves relative entry points (including npm run scripts)
+    // from cwd before walking each ancestor in the guest namespace.
+    const char *exe = get_rootfs_subpath(g_real_exe);
+    if (res && (getenv("ESTOILE_GUEST_CWD") ||
+                !strcmp(exe ? exe : g_real_exe, "/usr/bin/node"))) {
         const char *sub = get_rootfs_subpath(res);
         if (sub) {
             if (*sub) memmove(res, sub, strlen(sub) + 1);

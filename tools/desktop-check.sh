@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline only. Resolve the next desktop on the same trixie-slim base as the APK.
+# Offline ARM64 resolver. M4 simulations start from an empty dpkg status.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 qemu=$(command -v "${QEMU_AARCH64:-qemu-aarch64}")
@@ -29,7 +29,7 @@ guest() {
         DDNATV_REAL_EXE="$root/usr/bin/$name" "$qemu" -E LD_PRELOAD="$root/usr/lib/libddnatv-hook.so" \
         "$lib/ld-linux-aarch64.so.1" --library-path "$lib:$root/usr/lib" --argv0 "$name" "$root/usr/bin/$name" "$@"
 }
-if [[ ${1:-} == plasma68 || ${1:-} == m4 ]]; then
+if [[ ${1:-} =~ ^(plasma68|m4|m4-addons|m4-sdk)$ ]]; then
     # Resolve only in a throwaway copy. Never add sid to a user's trixie apt sources.
     : >"$root/etc/apt/sources.list.d/debian.sources"
     for suite in sid experimental; do
@@ -52,7 +52,7 @@ if [[ ${1:-} == plasma68 || ${1:-} == m4 ]]; then
         neovim/sid ffmpeg/sid mpv/sid ripgrep jq fd-find
         less file ca-certificates shared-mime-info fonts-dejavu-mono qtwayland5
     )
-    if [[ $1 == m4 ]]; then
+    if [[ $1 != plasma68 ]]; then
         mkdir -p build/m4
         : > "$root/tmp/empty"
         # Allow only the reviewed Plasma subset from experimental.
@@ -61,6 +61,38 @@ if [[ ${1:-} == plasma68 || ${1:-} == m4 ]]; then
             printf 'Pin: release a=experimental\nPin-Priority: 990\n\n'
             printf 'Package: *\nPin: release a=experimental\nPin-Priority: -1\n'
         } >"$root/etc/apt/preferences.d/estoile"
+        sdk=(build-essential pkg-config python3-dev python3-venv python3-pip pipx rustc cargo nodejs npm)
+        if [[ $1 == m4-sdk ]]; then
+            sha256sum -c desktop/m4.sha256
+            mapfile -t core < <(awk '{print $1 "=" $2}' desktop/m4-core.lock)
+            guest apt-get -o Dir::State::status=/tmp/empty -s -qq --no-install-recommends install \
+                "${core[@]}" "${sdk[@]}" >build/m4/sdk.txt
+            awk '/^Inst / {print $2,substr($3,2)}' build/m4/sdk.txt | LC_ALL=C sort >build/m4/sdk.versions
+            sha256sum -c desktop/m4-sdk.sha256
+            exit 0
+        fi
+        if [[ $1 == m4-addons ]]; then
+            sha256sum -c desktop/m4.sha256
+            mapfile -t locked < <(awk '{print $1 "=" $4}' desktop/m4-system.lock)
+            simulate() {
+                local group=$1
+                shift
+                guest apt-get -o Dir::State::status=/tmp/empty -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= \
+                    -s -qq --no-install-recommends install "${locked[@]}" "$@" >"build/m4/$group.txt"
+            }
+            simulate dev "${sdk[@]}" &
+            dev=$!
+            simulate wine wine wine64 &
+            wine=$!
+            simulate flatpak flatpak bubblewrap &
+            flatpak=$!
+            rc=0
+            for job in "$dev" "$wine" "$flatpak"; do wait "$job" || rc=1; done
+            (( rc == 0 )) || exit "$rc"
+            python3 tools/m4-addons.py
+            sha256sum -c desktop/m4-addons.sha256
+            exit 0
+        fi
         awk '/^Package: / {p=$2} /^Essential: yes$|^Priority: required$/ {print p}' \
             "$lists/"*sid_main_binary-arm64_Packages | sort -u >build/m4/required
         mapfile -t base <build/m4/required

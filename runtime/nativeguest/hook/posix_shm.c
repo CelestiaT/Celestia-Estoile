@@ -206,6 +206,17 @@ int posix_spawn_file_actions_addclosefrom_np(posix_spawn_file_actions_t *actions
     return e ? 0 : ENOMEM;
 }
 
+// glibc applies spawn actions internally, without calling our chdir hook.
+// libuv uses this action when a Node child has an explicit working directory.
+int posix_spawn_file_actions_addchdir_np(posix_spawn_file_actions_t *actions, const char *path) {
+    static int (*orig)(posix_spawn_file_actions_t *, const char *) = NULL;
+    if (!orig) orig = dlsym(RTLD_NEXT, "posix_spawn_file_actions_addchdir_np");
+    if (!orig) return ENOSYS;
+    // Relative paths depend on earlier actions in the same list.
+    char buf[PATH_MAX];
+    return orig(actions, path[0] == '/' ? rewrite_path_follow(path, buf, sizeof(buf)) : path);
+}
+
 int posix_spawn_file_actions_addopen(posix_spawn_file_actions_t *actions, int fd, const char *path, int oflag, mode_t mode) {
     static int (*orig)(posix_spawn_file_actions_t *, int, const char *, int, mode_t) = NULL;
     if (!orig) orig = (int (*)(posix_spawn_file_actions_t *, int, const char *, int, mode_t))dlsym(RTLD_NEXT, "posix_spawn_file_actions_addopen");

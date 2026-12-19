@@ -7,7 +7,7 @@
 ## 1. 产品范围
 
 - 仅支持 Snapdragon 888（SM8350 / lahaina）与 Adreno 660、Android arm64-v8a、单屏横向使用。建议允许两个横屏方向。系统版本支持范围等目标机 ROM 确认后确定。
-- 普通应用权限启动一个 Debian arm64 KDE Plasma 6.8 Wayland 会话。Debian 13 是原定基线，变更须先完成 M4b 评估并确认。以无需 root、无需 PRoot 为发布条件，包含首次安装、终端、APT、恢复与更新。
+- 普通应用权限启动一个 Debian arm64 KDE Plasma 6.8 Wayland 会话。M4b 后已确认固定 Debian Sid 快照与受控 Plasma 6.8 包。独立 Debian 13 终端仅保留至 M5。以无需 root、无需 PRoot 为发布条件，包含首次安装、终端、APT、恢复与更新。
 - 用户打开应用后直接进入桌面。首次启动显示安装进度，后续提供恢复桌面、退出会话、诊断与数据导出。Android 负责 Wi-Fi、蓝牙、设备配对与系统权限。
 - 仅处理触屏、外接键鼠和手写笔。保留 Android 软键盘、中文输入、文本剪贴板、声音和用户授权的文件交换。
 - 不分发 Steam、游戏商店、手柄、游戏模式、XR、串流、插帧、Wine、Proton、DXVK、VKD3D、FEX、Box64、x86 根文件系统及游戏配置。也不提供相关下载器。用户自行安装的软件不纳入首版兼容承诺。

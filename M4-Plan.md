@@ -1,6 +1,6 @@
 # M4 · 统一 Linux 系统与软件包管理
 
-2026-12-19，基于 Celestia-Estoile `56c2c93`、DroidDeck `effe93d04`，交叉检查相邻工作树 `d7898360e`。第 1 至 7 节为实施方案。[第 8 节](#8-m4a-与-m4b-首轮结果)记录实际进度。
+2026-12-19，基于 Celestia-Estoile `56c2c93`、DroidDeck `effe93d04`，交叉检查相邻工作树 `d7898360e`。**已确认采用固定 Debian Sid 快照，Experimental 仅允许受控 Plasma 子集。** 第 1 至 7 节为实施方案。[第 8 节](#8-m4a-与-m4b-首轮结果)和第 9 节记录实际进度。
 
 ## 1. 已确定的目标
 
@@ -43,7 +43,7 @@
 |---|---|---|---|
 | Debian 13 原生稳定源 | 本地索引为 Plasma 6.3.6、Qt 6.8.2 | 安全维护简单，不能满足已确定的桌面版本 | 排除纯稳定源 |
 | Debian 13 + 自建回移植 | 需为 Qt、Frameworks、Plasma、图形和应用重建兼容依赖。当前 6.8.4 二进制要求 Qt Core 至少 6.11.2 | 持续维护大量源码、构建与安全修复 | 若要求严格保持 Debian 13 用户空间，这是优先评估的路线 |
-| 固定 Debian Sid 快照 + 精选 Experimental | 当前 Sid 索引为 6.7.4，Experimental 提供 6.8.4。可复用多数已验证包。须重新求解完整 Sid 基础环境 | 要维护成套快照、镜像可用性、更新节奏和兼容回归 | **推荐先做隔离候选**，采用此方案意味着发行基础变为 Debian unstable，正式切换前单独确认 |
+| 固定 Debian Sid 快照 + 精选 Experimental | 当前 Sid 索引为 6.7.4，Experimental 提供 6.8.4。可复用多数已验证包。须重新求解完整 Sid 基础环境 | 要维护成套快照、镜像可用性、更新节奏和兼容回归 | **已选定**，构建和验证通过后再迁移用户数据 |
 | 实时混用 Trixie、Sid、Experimental | 依赖解析随日期变化 | 易替换 ABI 和启动链 | 排除 |
 | Devuan 或 Ubuntu | 需要重新验证包图、服务脚本和输入图形适配 | 现有 Debian 适配与测试迁移量大 | 暂不增加并行维护线 |
 
@@ -170,7 +170,60 @@ tools/m4-trial.sh "$SERIAL" sid
 ```
 
 - 在临时根用 Debian 13 APT 从空 status 解析 Sid 的 Essential、required 和桌面种子。Experimental 仅允许 [87 个包](desktop/m4-experimental.txt)，其中 86 个是 6.8.4，另一个是 plasma-version。两次求解得到相同的 [1130 包清单](desktop/m4-system.lock)，1043 个来自 Sid。全部包已按签名索引核验，复用 1057 个旧缓存，补齐 73 个。下载总量 743.5 MiB，Installed-Size 合计 2913.2 MiB。Ghostty、项目补丁和额外工具另计。
-- 与 trixie 对比，106 个包名缺失，1009 个版本不同。按 Experimental 和 qt6-、kf6- 源包名前缀估算，337 个相关二进制包涉及 109 个源包。详见生成的 build/m4/comparison.tsv。该统计用于评估复核范围，尚未解析源码 Build-Depends。Qt Core 6.8.2 → 6.11.2，KCoreAddons 6.13 → 6.32，glibc 2.41 → 2.44。建议继续隔离构建 Sid，切换发行基础前单独确认。
+- 与 trixie 对比，106 个包名缺失，1009 个版本不同。按 Experimental 和 qt6-、kf6- 源包名前缀估算，337 个相关二进制包涉及 109 个源包。详见生成的 build/m4/comparison.tsv。该统计用于评估复核范围，尚未解析源码 Build-Depends。Qt Core 6.8.2 → 6.11.2，KCoreAddons 6.13 → 6.32，glibc 2.41 → 2.44。该评估后用户已确认采用固定 Sid。
 - 独立临时根使用真实 Android 应用 UID 和 NativeGuest，按 DroidDeck 的 DDNATV_BECOME 路径为单条命令模拟 root。普通身份 10312 → 子进程 0 → 10312。两套根均通过 ADB PTY 和 apt-get check。Debian 13 完整底包成功安装、运行、查询归属和卸载本地 tree 2.3.2，dpkg --audit 为空。tree 来自当前 6.8 缓存，复现前需准备 build/k68/debs/tree.deb。
 - [Sid 核心](desktop/m4-core.lock) 解包 83 个包用于 ABI 验证，未伪造已安装记录。Android 拒绝恢复 Perl 硬链接，部署复用 6.8 的 hard-dereference。APT 默认切换下载组失败，复用与 DroidDeck 同样指定模拟 root 的 90estoile。真机 APT 3.3.9、dpkg 1.23.12 可运行。测试包的 postinst 故意失败，确认 half-configured，随后 dpkg --configure -a、运行、purge 和空审计全部通过。每次试验产生独立的 files/m4/trial-*，本轮试验目录已清理。
 - Sid 空审计仅覆盖测试包。下一步仍需真实配置基础包和桌面包，处理服务账号、链接、触发器及运行库补丁，测试签名更新、实际强停恢复与 Ghostty 内安装。不能据此批准整系统升级。M4f 前不删除旧数据。
+
+## 9. M4c 第一批交付与可选开发环境
+
+2026-12-19，已确定发行基线为固定 Debian Sid ARM64 快照，保留 Plasma 6.8.4 白名单。现有日用快照继续保留。固定的是系统仓库和二进制接口组合。应用按项目选择 Python venv、Cargo 工程和本地 npm 依赖，使用对应的项目锁文件。以后更新基线时要重新验证本地扩展和编译器。版本固定期间仍需安排安全更新，不能长期靠过期的索引安装新包。
+
+DroidDeck `effe93d04` 的 Ubuntu 构建在原生 ARM64 主机配置基础包、桌面、定制包及保护策略。本项目先在 x86-64 主机通过 QEMU、NativeGuest 和临时私有根运行 ARM64 dpkg，再复制到平板。启动时不需要 QEMU。仅初次解包核心集合时放宽循环预依赖，配置阶段正常检查依赖，执行触发器和证书更新。两次独立构建均配置 83 包，版本一致，dpkg 审计为空，APT 检查通过。两次版本相同不保证镜像逐字节相同。
+
+- 试投放前核对实际 dpkg 状态并转换 167 个绝对链接。先改写全部链接，再校验最终目标，覆盖 alternatives 链式链接。NativeGuest 在 dpkg 替换 ELF 时已处理 glibc，原版加载器和 libc 经独立补丁后逐字节匹配。平板通过 tree 安装、卸载、PTY 和用户身份测试。
+- 在保持 1130 个桌面包版本不变的条件下分别模拟下表每组。按签名索引核验新增包的版本、路径和摘要，结果写到 build/m4/{dev,wine,flatpak}.lock。各行独立计算。体积未含下载缓存、用户数据或语言生态缓存。
+
+| 可选组 | 额外包数 | 下载 | 安装估算 |
+|---|---:|---:|---:|
+| 编译工具、Python、Rust、Node.js | 440 | 170.5 MiB | 820.9 MiB |
+| Wine ARM64 | 10 | 187.0 MiB | 1627.0 MiB |
+| Flatpak 和 bubblewrap | 9 | 2.1 MiB | 11.3 MiB |
+
+### 应用兼容性边界
+
+1. 优先 Linux ARM64 预编译包，核对动态加载器、库和启动脚本。AppImage 优先测试[解包运行](https://docs.appimage.org/user-guide/troubleshooting/fuse.html)，另验 AppRun、辅助进程、Wayland 及 GPU。x86-64 程序另需指令集兼容方案。
+2. DroidDeck 在 droiddeck-session 设置 FLATPAK_BWRAP 及 XDG_DATA_DIRS，droiddeck-bwrap 处理套接字、文件描述符及 .flatpak-info，另有 test_bwrap_socket、test_bwrap_lock、test_bwrap_flatpak_info。本项目尚未移植该链路。模拟能安装不代表具备[标准 Flatpak 的隔离语义](https://docs.flatpak.org/en/latest/sandbox-permissions.html)。额外运行时、应用下载不在表内。
+3. Wine 12.0~rc2 的 ARM64 loader 和 libwine 出现在选包结果中。未测试 Windows 应用，也未引入 x86/x64 指令翻译、Proton 或游戏组件。Wine 维持用户自选。
+4. Node 脚本原先经 execve 和 posix_spawn 传入宿主绝对路径，npm 解析路径祖先时报 ENOENT。现在仅在客体 /usr/bin/node 和 /usr/bin/env node 解释器下去除客体根前缀，保留相对路径、宿主解释器及外部映射行为。
+
+### 复现
+
+先完成第 8 节的离线求解和缓存准备，构建当前调试版。CORE 指向 m4-build.sh 首行所示目录的 root，TRIAL 是 m4-trial.sh 输出的 trial- 开头的目录名。测试目录仅用于开发，不能作为启动器的活动根。
+
+```sh
+export QEMU_AARCH64="$PWD/build/usr/bin/qemu-aarch64"
+tools/m4-build.sh
+tools/desktop-check.sh m4-addons
+tools/prepare-plasma.sh m4-dev
+tools/desktop-check.sh m4-sdk
+tools/m4-dev-probe.sh "$CORE"
+tools/m4-trial.sh "$SERIAL" configured "$CORE"
+tools/m4-sdk-trial.sh "$SERIAL" "$TRIAL"
+```
+
+主机开发探针仅解包额外二进制验证可执行性。真机使用独立基础根，通过真实 APT 事务安装开发依赖。仍需在完整桌面验证项目兼容包、保护策略、整套图形应用及 Ghostty 内安装、更新和回滚。
+
+### DBY2-W00 实测结果
+
+平板临时根从 83 个核心包开始，先装 18 个 Python 依赖，再装其余工具。最终 dpkg 登记的 579 个包名与版本均匹配独立开发环境求解结果，dpkg --audit 为空，apt-get check 成功。此处和表中 440 个增量包使用的基础系统不同。开发工具不进入默认桌面。原日用系统没有被覆盖。
+
+普通用户 UID 10312 在应用私有 HOME 中通过了以下离线测试。
+
+- Python 3.14.11 创建 venv，导入 ssl、sqlite3，pip 26.3 从本地 wheel 安装并导入 setuptools 84.2.0。
+- Node.js 24.24.0 运行 ARM64 脚本，npm 和 npx 12.2.3 能直接运行。npm --offline test 启动相对路径脚本，Python os.posix_spawn 启动 npm。
+- GCC 16.2.0 编译、链接并运行 C 程序。Rust 1.99.1 和 Cargo 创建项目，cargo run --offline 成功编译并输出 Hello, world!。
+
+除了脚本参数，Node 还需要客体视角的 getcwd。真机 libuv 为子进程指定 /home/celestia/work 时，glibc 在内部执行目录切换，绕开已有 chdir 钩子。补充 posix_spawn_file_actions_addchdir_np 的绝对路径处理后，npm test 不再报 spawn sh ENOENT。保留相对路径以遵守多个文件操作的顺序。
+
+实际验证按阶段完成。调整脚本时中断了两次测试驱动，已在相同隔离副本继续运行，单独对比完整安装清单并执行最终开发用例。未从空目录重新串跑最终版全部脚本。未验证联网包索引、PyPI、crates.io、npm registry、原生扩展或 Windows 程序。已清理平板试验根及主机一次性解包目录，保留主机核心和缓存。完整 Plasma 的 dpkg 配置、兼容包和切换验收仍属 M4c 后续。
