@@ -104,6 +104,10 @@ class MainActivity : Activity() {
             }
         })
         val log = label("",14f)
+        if (daily.getOrNull() != null) panel.addView(Button(this).apply {
+            text = "文件共享"
+            setOnClickListener { Sharing.show(this@MainActivity) }
+        })
         val maintenance = Button(this).apply { text = "维护与开发测试" }
         panel.addView(maintenance)
         val first = panel.childCount

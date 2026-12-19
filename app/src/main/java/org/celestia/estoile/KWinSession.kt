@@ -260,6 +260,14 @@ internal class KWinSession(
 
     fun run(render: (Process, File) -> Unit) {
         prepare()
+        if (plasma && PlasmaProfile.managed(root) && root.name == DesktopSlots.daily(context)) {
+            runCatching {
+                val script = context.assets.open("places.py").bufferedReader().use { it.readText() }
+                val enabled = shell.env.any { it.startsWith("DDNATV_BINDS=") && ":/sdcard|" in it }
+                val proc = launch("python3", "-I", "-c", script, if (enabled) "on" else "off", report = "places")
+                if (!proc.waitFor(5, TimeUnit.SECONDS)) proc.destroyForcibly()
+            }.onFailure { android.util.Log.w("Estoile", "Dolphin places unavailable", it) }
+        }
         // NativeGuest skips MIME postinst triggers. Build the cache directly
         // in this private tree so KService can resolve desktop entries.
         if (plasma && !File(root, "usr/share/mime/mime.cache").isFile) {

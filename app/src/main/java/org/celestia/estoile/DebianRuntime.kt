@@ -79,7 +79,9 @@ object DebianRuntime {
         val user = if (admin) "root" else "celestia"
         val cwd = if (admin) File(root, "root") else home
         val guestHome = if (admin) "/root" else "/home/celestia"
-        val binds = "$shm:/dev/shm|$home:/home/celestia|/proc/self/fd:/dev/fd"
+        val storage = if (desktop && !admin) Sharing.storage(context, root) else null
+        val binds = "$shm:/dev/shm|$home:/home/celestia|/proc/self/fd:/dev/fd" +
+            (storage?.let { "|$it:/sdcard|$it:$it" } ?: "")
         val env = mutableListOf(
             "DDNATV_ROOT=$root", "DDNATV_EXEC=$exec", "DDNATV_REAL_EXE=$shell",
             "DDNATV_HOSTNAME=estoile", "DDNATV_BINDS=$binds", "LD_PRELOAD=$hook",

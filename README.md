@@ -1,6 +1,6 @@
 # Celestia-Estoile
 
-面向 Snapdragon 888 / Adreno 660 的横屏 Linux 桌面。Android 应用私有目录中运行 Debian Sid ARM64 固定快照、KDE Plasma 6.8.4 和 Wayland，无需 Android root 或 proot。当前调试版 0.18.0-dev。详见 [移植计划](Celestia-Estoile-Plan.md) 和 [M4 迁移与回退](M4-Plan.md#14-m4f-日用桌面)。
+面向 Snapdragon 888 / Adreno 660 的横屏 Linux 桌面。Android 应用私有目录中运行 Debian Sid ARM64 固定快照、KDE Plasma 6.8.4 和 Wayland，无需 Android root 或 proot。当前调试版 0.19.0-dev。详见 [移植计划](Celestia-Estoile-Plan.md) 和 [M4 迁移与回退](M4-Plan.md#14-m4f-日用桌面)。
 
 已迁移设备选择「启动桌面 · Debian Sid · Plasma 6.8.4」。在 Ghostty 中使用 celestia 和 Zsh。APK 不含完整桌面镜像，单独安装 APK 不会自动迁移或部署系统。
 
@@ -17,6 +17,15 @@ sudo apt remove hello
 从 `estoile-apt 0.18.0+m4.6` 起，日用系统可在上游元数据过期后继续使用 [2026-12-18 的固定 Sid 快照](https://snapshot.debian.org/archive/debian/20261218T140000Z/)。仍需归档可访问、签名有效、内容匹配。**固定快照不提供后续安全补丁**，请按 [M4.1 维护说明](M4-Plan.md#15-m41-固定快照长期使用) 更新系统基线。
 
 「维护与开发测试」下的旧版 Plasma 6.8 和 Sid 副本仅供单次启动，各自保留独立文件，切回日用桌面不会合并改动。旧版桌面不支持 APT 维护。
+
+## 双向文件共享
+
+在启动器「文件共享」中分别授权。Android 与 Linux 直接修改同一份文件，覆盖和删除会立即影响另一端。避免两端同时保存同一个文件。
+
+- **Android 打开 Linux 文件**。开启「Android 访问 HOME」，再次打开共享菜单，选择「用系统文件管理器打开 HOME」。支持 SAF 的应用也可在系统文件选择器侧栏选择 Celestia-Estoile。入口指向日用 `/home/celestia`，无需启动 Plasma。Android 公共存储不会出现 HOME 的镜像目录。无法看到第三方存储入口的文件管理器请改用系统入口。
+- **Linux 打开 Android 文件**。为 Estoile 开启「所有文件访问权限」，重新启动 Plasma。在 Dolphin 的位置栏输入 `/sdcard`，或进入侧栏的 Android 书签。Ghostty 中可用 `cd /sdcard/Download`。Android 仍限制其他应用私有目录。开发仓库、可执行文件和依赖 Unix 权限或链接的项目建议放在 HOME。
+- **关闭共享**。在「文件共享」关闭 HOME，或在系统设置撤销所有文件访问权限。先保存并退出桌面。已打开的文件描述符可能仍然有效。切换隐藏文件策略会使旧文档标识失效，需要重新选择。SSH、GPG、常用配置与凭据路径、链接及特殊文件受限。请勿将共享目录当作存放秘密的安全边界。
+- Android 的所有文件权限属于应用 UID，包括共享该身份的 Linux 程序与诊断环境。仅日用桌面配置快捷路径及书签。备份工具只导出 Linux 用户目录与指定系统状态，不备份 Android 公共存储。更多细节见 [M3.5 记录](SHARING.md)。
 
 ## 独立 Debian 13 终端（开发诊断）
 

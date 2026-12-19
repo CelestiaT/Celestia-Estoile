@@ -1,4 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <instrumentation android:name=".SharingTest" android:targetPackage="org.celestia.estoile" />
     <instrumentation android:name=".FrameTest" android:targetPackage="org.celestia.estoile" />
     <instrumentation android:name=".PlasmaTest" android:targetPackage="org.celestia.estoile" />
     <instrumentation android:name=".PeripheralTest" android:targetPackage="org.celestia.estoile" />
