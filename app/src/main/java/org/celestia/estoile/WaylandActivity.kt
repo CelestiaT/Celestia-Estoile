@@ -107,7 +107,8 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
             d != null && d.isExternal && !d.isVirtual && (d.supportsSource(InputDevice.SOURCE_MOUSE) ||
                 d.supportsSource(InputDevice.SOURCE_MOUSE_RELATIVE))
         }
-        val want = mouse && controls.visibility != View.VISIBLE && resumed && hasWindowFocus() && !isInMultiWindowMode
+        val want = mouse && controls.visibility != View.VISIBLE && keyboard?.isShown != true &&
+            resumed && hasWindowFocus() && !isInMultiWindowMode
         val decor = window.decorView
         if (want != decor.hasPointerCapture()) {
             if (want) decor.requestPointerCapture() else decor.releasePointerCapture()
@@ -144,7 +145,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         }
         status = TextView(this).apply { text = "正在启动 Debian Wayland…" }
         val view = SurfaceView(this).also { desktopView = it }
-        val keyHeight = (254 * resources.displayMetrics.density).toInt()
+        val keyHeight = min(dp(312), resources.displayMetrics.heightPixels / 2)
         val toggle = Button(this).apply {
             tag = "fallbackKeyboard"
             text = "键盘"
@@ -156,11 +157,12 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                     updateArea(view.width, view.height)
                 }
                 text = if (keys.visibility == View.VISIBLE) "收起键盘" else "键盘"
+                if (controls.isShown) toggleControls() else syncCapture()
             }
         }
         controls = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            addView(Button(context).apply { text = "返回"; setOnClickListener { finish() } })
+            if (!plasma) addView(Button(context).apply { text = "返回"; setOnClickListener { finish() } })
             if (!plasma) addView(status, LinearLayout.LayoutParams(0, -2, 1f))
             if (plasma) addView(Button(context).apply {
                 text = "试笔"
@@ -198,7 +200,15 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
             })
             if (plasma) {
                 addView(toggle)
-                addView(action("收起", true) { toggleControls() })
+                addView(action("返回", true) {
+                    exitDialog = SettingsDialog(this@WaylandActivity)
+                        .setTitle("结束桌面会话？")
+                        .setMessage("所有 Linux 应用将关闭，未保存的修改可能丢失。若要保留会话，请取消并切换到 Android 主屏幕。")
+                        .setNegativeButton("取消", null)
+                        .setPositiveButton("结束桌面") { _, _ -> finish() }.show().apply {
+                            setOnDismissListener { exitDialog = null }
+                        }
+                }.apply { tag = "exitDesktop" })
                 visibility = View.GONE
                 setPadding(dp(10),dp(8),dp(10),dp(8))
                 background = shape(0xfa241e2a, 28)
@@ -296,9 +306,33 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
+    internal var exitDialog: android.app.Dialog? = null
+        private set
+    private var dismissGesture = false
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            val bounds = Rect()
+            dismissGesture = plasma && controls.isShown && controls.getGlobalVisibleRect(bounds) &&
+                !bounds.contains(event.rawX.toInt(), event.rawY.toInt())
+            if (dismissGesture) toggleControls()
+        }
+        // Swallow the whole gesture, including stylus and mouse releases.
+        if (dismissGesture) {
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL)
+                dismissGesture = false
+            return true
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
     @Deprecated("Android 12 back dispatch")
     override fun onBackPressed() {
-        if (plasma) toggleControls() else super.onBackPressed()
+        when {
+            !plasma -> super.onBackPressed()
+            keyboard?.isShown == true -> controls.findViewWithTag<View>("fallbackKeyboard").performClick()
+            else -> toggleControls()
+        }
     }
 
     override fun finish() {
@@ -578,7 +612,8 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                 Log.i(TAG, "control key=${event.keyCode} scan=${event.scanCode} source=${event.source} device=${event.deviceId} action=${event.action}")
             if (event.keyCode == KeyEvent.KEYCODE_BACK && (event.isFromSource(InputDevice.SOURCE_MOUSE) ||
                     event.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE) ||
-                    (window.decorView.hasPointerCapture() && event.deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD &&
+                    (keyboard?.isShown != true && window.decorView.hasPointerCapture() &&
+                        event.deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD &&
                         event.flags and KeyEvent.FLAG_VIRTUAL_HARD_KEY == 0))) {
                 val middle = MotionEvent.BUTTON_TERTIARY
                 updateButtons(if (event.action == KeyEvent.ACTION_DOWN) buttons or middle else buttons and middle.inv())

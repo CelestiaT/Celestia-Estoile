@@ -17,7 +17,7 @@ selection-background = FFFFFF
 right-click-action = paste
 #输入时隐藏鼠标
 mouse-hide-while-typing = true
-clipboard-read = ask
+clipboard-read = allow
 clipboard-write = allow
 #粘贴时自动修剪末尾空格
 clipboard-trim-trailing-spaces = true
@@ -27,6 +27,8 @@ clipboard-trim-trailing-spaces = true
 window-width = 128
 #初始窗口height
 window-height = 32
+#背景不透明度(0.8)
+background-opacity = 0.8
 #未聚焦分割窗格的不透明度(0.7)
 unfocused-split-opacity = 0.7
 #未聚焦分割窗格的颜色(FFFFFF)

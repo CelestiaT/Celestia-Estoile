@@ -79,7 +79,7 @@ internal class SettingsDialog(private val ctx: Context) {
     fun setNegativeButton(text: String, action: ((Dialog,Int) -> Unit)?) = button(text,false,action)
     fun setNeutralButton(text: String, action: (Dialog,Int) -> Unit) = button(text,false,action)
 
-    fun show() {
+    fun show(): Dialog {
         val content = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             background = shape(0xff2e2533,28)
@@ -100,5 +100,6 @@ internal class SettingsDialog(private val ctx: Context) {
         }
         dialog.show()
         dialog.window?.setLayout(minOf(ctx.dp(456),ctx.resources.displayMetrics.widthPixels-ctx.dp(40)), -2)
+        return dialog
     }
 }

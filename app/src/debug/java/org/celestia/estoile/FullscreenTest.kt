@@ -12,6 +12,12 @@ import java.io.File
 class FullscreenTest : Instrumentation() {
     override fun onCreate(arguments: Bundle?) { super.onCreate(arguments); start() }
 
+    private fun onUi(block: () -> Unit) {
+        val task = java.util.concurrent.FutureTask { block() }
+        runOnMainSync(task)
+        task.get()
+    }
+
     @Suppress("DEPRECATION")
     override fun onStart() {
         val ctx = targetContext
@@ -22,7 +28,7 @@ class FullscreenTest : Instrumentation() {
         val code = try {
             SystemClock.sleep(1400)
             val monitor = addMonitor(WaylandActivity::class.java.name, null, false)
-            runOnMainSync { check(main.window.decorView.findViewWithTag<View>("dailyDesktop").performClick()) }
+            onUi { check(main.window.decorView.findViewWithTag<View>("dailyDesktop").performClick()) }
             val activity = waitForMonitorWithTimeout(monitor, 8000) as WaylandActivity
             desktop = activity
             SystemClock.sleep(15500)
@@ -37,7 +43,7 @@ class FullscreenTest : Instrumentation() {
                 if (android.os.Build.VERSION.SDK_INT >= 30)
                     check(!decor.rootWindowInsets.isVisible(WindowInsets.Type.systemBars()))
             }
-            runOnMainSync {
+            onUi {
                 checkSurface()
                 check(!controls.isShown)
                 for (kind in 0..1) {
@@ -48,10 +54,16 @@ class FullscreenTest : Instrumentation() {
                 }
                 check(controls.isShown)
                 check(keys.performClick())
-                activity.onBackPressed()
+                check(!controls.isShown)
+                val keyboard = decor.findViewWithTag<DesktopKeyboard>("desktopKeyboard")
+                check(keyboard.isShown && keyboard.childCount == 6)
             }
+            SystemClock.sleep(450)
+            onUi { check(!decor.hasPointerCapture()) }
+            sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             SystemClock.sleep(600)
-            runOnMainSync {
+            onUi {
+                check(!decor.findViewWithTag<View>("desktopKeyboard").isShown)
                 checkSurface()
                 check(!controls.isShown)
                 repeat(2) {
@@ -66,9 +78,30 @@ class FullscreenTest : Instrumentation() {
                     }
                 }
                 check(controls.isShown)
-                check(keys.performClick())
-                activity.onBackPressed()
+            }
+            waitForIdleSync()
+            SystemClock.sleep(120)
+            onUi {
+                check(controls.width > 0)
+                for (action in 0..1) {
+                    val now = SystemClock.uptimeMillis()
+                    val outside = MotionEvent.obtain(now, now, action, 900f, 700f, 0)
+                    check(activity.dispatchTouchEvent(outside))
+                    outside.recycle()
+                }
                 check(!controls.isShown)
+                activity.onBackPressed()
+                val exit = decor.findViewWithTag<View>("exitDesktop")
+                check(exit.isShown && exit.performClick())
+                check(activity.exitDialog?.isShowing == true)
+                activity.exitDialog?.cancel()
+                check(!activity.isFinishing)
+                activity.onBackPressed()
+                val codes = mutableListOf<Int>()
+                val layout = DesktopKeyboard(ctx) { code, down -> codes.add(if (down) code else -code) }
+                for (code in listOf(42, 2, 87, 88, -1, 105, 125, 18, 111, 58, 58))
+                    check(layout.findViewWithTag<View>("evdev:$code").performClick())
+                check(codes == listOf(42,2,-2,-42,87,-87,88,-88,102,-102,125,18,-18,-125,111,-111,58,-58,58,-58))
             }
             val root = PlasmaProfile.root(ctx, DesktopSlots.daily(ctx))
             val config = File(root, "home/celestia/.config/plasma-org.kde.plasma.desktop-appletsrc").readText()
@@ -79,7 +112,7 @@ class FullscreenTest : Instrumentation() {
             result.putString("failure", t.stackTraceToString().take(700))
             Activity.RESULT_CANCELED
         } finally {
-            runOnMainSync { desktop?.finish(); main.finish() }
+            onUi { desktop?.finish(); main.finish() }
             val root = PlasmaProfile.root(ctx, DesktopSlots.daily(ctx))
             val until = SystemClock.uptimeMillis() + 15000
             while (File(root, "run/estoile/wayland-1").exists() && SystemClock.uptimeMillis() < until)

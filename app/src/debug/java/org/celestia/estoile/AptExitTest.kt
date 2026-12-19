@@ -7,7 +7,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
+import android.widget.TextView
 import java.io.File
 
 /** Hold a real interactive apt removal at its confirmation prompt. */
@@ -20,10 +20,10 @@ class AptExitTest : Instrumentation() {
         start()
     }
 
-    private fun back(view: View): Button? {
-        if (view is Button && view.text == "返回") return view
+    private fun confirm(view: View): TextView? {
+        if (view is TextView && view.text == "结束桌面") return view
         if (view is ViewGroup) for (i in 0 until view.childCount) {
-            back(view.getChildAt(i))?.let { return it }
+            confirm(view.getChildAt(i))?.let { return it }
         }
         return null
     }
@@ -45,6 +45,10 @@ class AptExitTest : Instrumentation() {
         val activity = startActivitySync(Intent(targetContext, WaylandActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             .putExtra("candidate", candidate).putExtra("kwin", true).putExtra("plasma", true)) as WaylandActivity
+        fun exit() {
+            activity.window.decorView.findViewWithTag<View>("exitDesktop").performClick()
+            checkNotNull(confirm(checkNotNull(activity.exitDialog?.window?.decorView))).performClick()
+        }
         val code = try {
             SystemClock.sleep(13500)
             activity.onDesktop { session ->
@@ -55,7 +59,7 @@ class AptExitTest : Instrumentation() {
             }
             await("No confirmation prompt") { "[Y/n]" in log.readText() }
             runOnMainSync {
-                checkNotNull(back(activity.window.decorView)).performClick()
+                exit()
                 check(!activity.isFinishing)
                 activity.onBackPressed()
             }
@@ -69,7 +73,7 @@ class AptExitTest : Instrumentation() {
             }
             await("Did not finish removal") { "completed" in log.readText() }
             check(!File(root, "usr/bin/hello").exists() && !File(root, "usr/bin/kcalc").exists())
-            runOnMainSync { checkNotNull(back(activity.window.decorView)).performClick() }
+            runOnMainSync { exit() }
             await("Exit still blocked") { activity.isDestroyed && !File(root, "run/estoile/wayland-1").exists() }
             result.putString("after", "closed")
             Activity.RESULT_OK

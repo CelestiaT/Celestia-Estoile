@@ -140,7 +140,7 @@ class MainActivity : Activity() {
         }
         panel.addView(resolution)
         label("全屏工具条", 20f)
-        label("用手指双击屏幕左上角、按 Android 返回键或 Ctrl + Alt + Home 展开工具条。用「收起」回到全屏，选择「返回」结束桌面。", 15f)
+        label("用手指双击屏幕左上角、按 Android 返回键或 Ctrl + Alt + Home 展开工具条。点工具条外收起。Android 返回键优先收起备用键盘。退出桌面前请先保存工作。", 15f)
         panel = groups[1]
         label("管理 Android 与 Linux 之间的文件和文字交换。", 15f)
         if (daily.getOrNull() != null) panel.addView(Button(this).apply {

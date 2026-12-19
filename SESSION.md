@@ -37,3 +37,9 @@ DroidDeck effe93d04 从 desktop-kde/seeds.txt 安装 Dolphin，由 droiddeck-des
 Dolphin 4:26.08.3-1 的 src/kitemviews/kstandarditemlistwidget.cpp 在 isPressed 时使用 HighlightedText，而 kitemlistwidget.cpp 在未选中、非当前行且无悬停时不画相应背景。kitemlistcontroller.cpp 释放时仅清理可见行。对锁定版本的 arm64 libdolphinprivate.so.6 验证完整 SHA256 后在 run/estoile/dolphin 原子生成会话副本。等价源码变更为在 KItemListWidget::setPressed(bool enabled) 入口设置 enabled = false。代价是取消短暂的按压变色。保留正常选中、悬停和激活。启动时校验失败或版本不符就不添加该搜索路径。原包未被修改。
 
 在 DBY2-W00 的 2100 × 1380、100% Breeze 浅色双栏详情视图中，右侧进入 ~/.config/qtvirtualkeyboard，点击面包屑 .config 返回，再进入 ghostty 并返回。检查 qtvirtualkeyboard 行。用 adb exec-out screencap -p 保存截图，运行 `python3 tests/dolphin-label.py screenshot.png --box 1552 1238 1752 1270`，根据窗口位置调整文件名矩形。原始报告与旧版复现均为 0 个深色像素。新版从底栏启动并确认进程加载会话副本，两轮均显示正常。此检查只衡量文字对比度。
+
+### 0.24.0 Ghostty
+
+按新的 config.ghostty 将 background-opacity 设为 0.8，并使用 clipboard-read = allow。终端中的程序可以主动读取剪贴板，开启双向同步时请留意 Android 剪贴板内容。仅升级已知的注释模板和 0.23.3 原始默认文件，保留用户改写的配置与主题。可使用 /usr/local/bin/ghostty +validate-config 校验。
+
+外部软件测试见 [ARM64 应用验证](PACKAGE-TESTS.md)。
