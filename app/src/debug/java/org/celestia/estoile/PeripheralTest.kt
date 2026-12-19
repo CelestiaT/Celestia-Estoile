@@ -41,8 +41,16 @@ class PeripheralTest : Instrumentation() {
                     MouseArea {
                         anchors.fill: parent
                         acceptedButtons: Qt.MiddleButton
-                        onClicked: console.log("middle-ok")
-                        onWheel: (wheel) => { if (wheel.angleDelta.y > 0 && Math.abs(wheel.y - height/2) < 10) console.log("wheel-ok") }
+                        property int clicks: 0
+                        onClicked: console.log(++clicks === 1 ? "middle-ok" : "back-ok")
+                        hoverEnabled: true
+                        onPositionChanged: (m) => {
+                            if (Math.abs(m.y - height * 0.625) < 10) console.log("move-ok")
+                        }
+                        onWheel: (wheel) => {
+                            if (wheel.angleDelta.y > 0 && Math.abs(wheel.y - height/2) < 10) console.log("wheel-ok")
+                            if (wheel.angleDelta.y < 0 && Math.abs(wheel.y - height * 0.625) < 10) console.log("relative-wheel-ok")
+                        }
                     }
                     Component.onCompleted: console.log("ready")
                 }
@@ -70,8 +78,13 @@ class PeripheralTest : Instrumentation() {
             awaitLog("ready")
             SystemClock.sleep(1200)
             val view = activity.desktopView
-            val width = PlasmaProfile.width(targetContext)
-            runOnMainSync { activity.send(4, width/2, width*5/16) }
+            // Initialize Android and Wayland pointer positions together.
+            runOnMainSync {
+                val now = SystemClock.uptimeMillis()
+                val hover = MotionEvent.obtain(now, now, MotionEvent.ACTION_HOVER_MOVE, view.width/2f, view.height/2f, 0)
+                hover.source = InputDevice.SOURCE_MOUSE
+                try { check(view.dispatchGenericMotionEvent(hover)) } finally { hover.recycle() }
+            }
             SystemClock.sleep(300)
             runOnMainSync {
                 check(view.pointerIcon == PointerIcon.getSystemIcon(activity, PointerIcon.TYPE_NULL))
@@ -87,6 +100,35 @@ class PeripheralTest : Instrumentation() {
                 try { check(view.dispatchGenericMotionEvent(wheel)) } finally { wheel.recycle() }
             }
             awaitLog("wheel-ok")
+            fun relative(action: Int, trackball: Boolean) {
+                val now = SystemClock.uptimeMillis()
+                val props = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_MOUSE }
+                val coords = MotionEvent.PointerCoords().apply {
+                    if (action == MotionEvent.ACTION_MOVE) y = view.height / 16f
+                    else if (action == MotionEvent.ACTION_SCROLL) setAxisValue(MotionEvent.AXIS_VSCROLL, -1f)
+                }
+                val event = MotionEvent.obtain(now, now, action, 1, arrayOf(props), arrayOf(coords),
+                    0, if (action == MotionEvent.ACTION_BUTTON_PRESS) MotionEvent.BUTTON_TERTIARY else 0,
+                    1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE_RELATIVE, 0)
+                try {
+                    var handled = false
+                    runOnMainSync {
+                        handled = if (trackball) activity.dispatchTrackballEvent(event)
+                            else activity.window.decorView.dispatchCapturedPointerEvent(event)
+                    }
+                    check(handled) { "Unhandled relative action=$action trackball=$trackball" }
+                } finally { event.recycle() }
+            }
+            relative(MotionEvent.ACTION_MOVE, false)
+            relative(MotionEvent.ACTION_MOVE, true)
+            awaitLog("move-ok")
+            relative(MotionEvent.ACTION_SCROLL, false)
+            awaitLog("relative-wheel-ok")
+            relative(MotionEvent.ACTION_BUTTON_PRESS, false)
+            relative(MotionEvent.ACTION_BUTTON_RELEASE, false)
+            awaitLog("middle-ok")
+            result.putString("relative", "move + wheel + middle")
+
             runOnMainSync {
                 for (action in listOf(ACTION_DOWN, ACTION_UP)) {
                     val now = SystemClock.uptimeMillis()
@@ -95,7 +137,7 @@ class PeripheralTest : Instrumentation() {
                 }
                 check(!activity.isFinishing)
             }
-            awaitLog("middle-ok")
+            awaitLog("back-ok")
             fun key(k: Int, scan: Int, action: Int) {
                 val now = SystemClock.uptimeMillis()
                 val event = KeyEvent(now, now, action, k, 0, 0, keyboard?.id ?: 1234, scan, 0, InputDevice.SOURCE_KEYBOARD)

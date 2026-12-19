@@ -130,7 +130,11 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        val column = LinearLayout(this).apply {
+        // Intercept before ViewGroup forwards captured events to a focused child.
+        val column = object : LinearLayout(this) {
+            override fun dispatchCapturedPointerEvent(event: MotionEvent): Boolean =
+                capturedMouse(event) || super.dispatchCapturedPointerEvent(event)
+        }.apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(0xff101723.toInt())
         }
@@ -230,7 +234,6 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         setContentView(column)
         if (plasma) {
             hardware.rightCtrlAsMeta = getPreferences(MODE_PRIVATE).getBoolean("rightCtrlMeta", false)
-            window.decorView.setOnCapturedPointerListener { _, e -> handle(e) }
         }
         view.requestFocus()
         worker.execute {
@@ -343,6 +346,55 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         buttons = state
     }
 
+    // SOURCE_MOUSE_RELATIVE uses Android's trackball source class. An unhandled
+    // motion can turn into DPAD key events in the framework.
+    override fun dispatchTrackballEvent(event: MotionEvent): Boolean =
+        capturedMouse(event) || super.dispatchTrackballEvent(event)
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
+        capturedMouse(event) || super.dispatchGenericMotionEvent(event)
+
+    private fun wheel(event: MotionEvent): Boolean {
+        if (traceMouse && event.actionMasked != MotionEvent.ACTION_HOVER_MOVE && event.actionMasked != MotionEvent.ACTION_MOVE)
+            Log.i(TAG, "mouse action=${event.actionMasked} source=${event.source} state=${event.buttonState} button=${event.actionButton} wheel=${event.getAxisValue(MotionEvent.AXIS_VSCROLL)}")
+        if (event.actionMasked != MotionEvent.ACTION_SCROLL) return false
+        // Scroll has no position in relative mode. Preserve the last real motion.
+        val vertical = -event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+        val horizontal = event.getAxisValue(MotionEvent.AXIS_HSCROLL)
+        if (vertical != 0f) send(9, lastX, lastY, (vertical * 2560).toInt())
+        if (horizontal != 0f) send(10, lastX, lastY, (horizontal * 2560).toInt())
+        return true
+    }
+
+    private fun capturedMouse(event: MotionEvent): Boolean {
+        if (!plasma || !event.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE)) return false
+        if (area.isEmpty || wheel(event)) return true
+        when (event.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                // Batched samples are deltas, so each contributes to displacement.
+                var dx = event.x
+                var dy = event.y
+                for (i in 0 until event.historySize) {
+                    dx += event.getHistoricalX(i)
+                    dy += event.getHistoricalY(i)
+                }
+                relativeX += dx * W / area.width()
+                relativeY += dy * H / area.height()
+                lastX = (lastX + relativeX.toInt()).coerceIn(0, W - 1)
+                lastY = (lastY + relativeY.toInt()).coerceIn(0, H - 1)
+                relativeX -= relativeX.toInt()
+                relativeY -= relativeY.toInt()
+                send(4, lastX, lastY)
+            }
+            MotionEvent.ACTION_BUTTON_PRESS, MotionEvent.ACTION_BUTTON_RELEASE,
+            MotionEvent.ACTION_CANCEL -> mouseButtons(event)
+            // Android also sends DOWN/UP for the first/last button.
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP -> Unit
+            else -> return false
+        }
+        return true
+    }
+
     private fun handle(e: MotionEvent): Boolean {
         if (area.isEmpty) return true
         val action = e.actionMasked
@@ -355,34 +407,10 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
                 return true
             }
         }
-        val relative = e.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE)
-        if (relative || e.isFromSource(InputDevice.SOURCE_MOUSE)) {
-            if (traceMouse && action != MotionEvent.ACTION_HOVER_MOVE && action != MotionEvent.ACTION_MOVE)
-                Log.i(TAG, "mouse action=$action state=${e.buttonState} button=${e.actionButton} wheel=${e.getAxisValue(MotionEvent.AXIS_VSCROLL)}")
-            if (action == MotionEvent.ACTION_SCROLL) {
-                // Wheel coordinates may be stale. Keep the last real pointer position.
-                val vertical = -e.getAxisValue(MotionEvent.AXIS_VSCROLL)
-                val horizontal = e.getAxisValue(MotionEvent.AXIS_HSCROLL)
-                if (vertical != 0f) send(9, lastX, lastY, (vertical * 2560).toInt())
-                if (horizontal != 0f) send(10, lastX, lastY, (horizontal * 2560).toInt())
-                return true
-            }
-        }
+        if (e.isFromSource(InputDevice.SOURCE_MOUSE) && wheel(e)) return true
         val i = if (action == MotionEvent.ACTION_MOVE && finger >= 0)
             e.findPointerIndex(finger) else e.actionIndex
         if (i < 0) return true
-        if (relative) {
-            if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_HOVER_MOVE) {
-                relativeX += e.x * W / area.width()
-                relativeY += e.y * H / area.height()
-                lastX = (lastX + relativeX.toInt()).coerceIn(0, W - 1)
-                lastY = (lastY + relativeY.toInt()).coerceIn(0, H - 1)
-                relativeX -= relativeX.toInt()
-                relativeY -= relativeY.toInt()
-                send(4, lastX, lastY)
-            } else mouseButtons(e)
-            return true
-        }
         val px = e.getX(i).toInt()
         val py = e.getY(i).toInt()
         if (!area.contains(px, py) && finger < 0 && buttons == 0) return true
