@@ -35,6 +35,7 @@ unpack build/ghostty-arm64.deb
 python3 tools/ghostty-5.4.py <"$tmp/usr/bin/ghostty"
 tools/build-btop68.sh
 install -Dm755 build/k68/btop-estoile "$tmp/usr/local/bin/btop"
+install -Dm755 build/k68/btop-estoile "$tmp/usr/bin/btop"
 install -Dm755 build/ghostty-5.4 "$tmp/usr/local/bin/ghostty"
 mkdir -p "$tmp/usr/local/share/doc/yazi" "$tmp/usr/share/zsh/vendor-completions"
 for cmd in ya yazi; do
@@ -56,7 +57,7 @@ if [ ! -s /etc/ca-certificates.conf ]; then
 fi
 update-ca-certificates
 test -s /etc/ssl/certs/ca-certificates.crt
-for exe in zsh git curl wget btop tree ncdu zoxide fzf fastfetch dolphin kwrite gwenview krita firefox-esr; do
+for exe in nvim ffmpeg ffprobe mpv rg jq fdfind zsh git curl wget btop tree ncdu zoxide fzf fastfetch dolphin kwrite gwenview krita firefox-esr; do
     test -x "/usr/bin/$exe" || { echo "Missing $exe"; exit 1; }
 done
 test -x /usr/local/bin/btop

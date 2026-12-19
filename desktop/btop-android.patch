@@ -67,3 +67,16 @@
 -		Config::set("shown_boxes", "cpu mem net proc"s);
 +		Config::set_boxes("mem proc");
 +		Config::set("shown_boxes", "mem proc"s);
+--- a/src/btop.cpp
++++ b/src/btop.cpp
+@@ -732,0 +733,3 @@
++		// Process selection also requests a single CPU redraw, bypassing
++		// Config::current_boxes. Android does not expose these counters.
++		if (box == "cpu" or box == "net") return;
+--- a/src/btop_draw.cpp
++++ b/src/btop_draw.cpp
+@@ -2251,1 +2251,3 @@
+-		auto boxes = Config::getS("shown_boxes");
++		// Use the filtered layout even for existing desktop configuration files.
++		string boxes;
++		for (const auto& box : Config::current_boxes) boxes += box + " ";

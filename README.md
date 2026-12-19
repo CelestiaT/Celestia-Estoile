@@ -331,17 +331,18 @@ adb -s "$SERIAL" shell am instrument -w -e preview 68 -e devices reload -e scale
 
 ### M3f · 日用应用和 Zsh
 
-0.15.0-dev 的 Plasma 6.8.4 实验桌面使用独立的用户目录。首次安装按前面的完整安装流程执行，已有 6.8 桌面只需覆盖安装 APK 后执行下面的增量安装。先退出桌面，不要清除应用数据。宿主需有本项目的交叉编译工具链、GNU patch、tar 和 unzip。增量安装预留 2 GiB 平板空间。
+Plasma 6.8.4 实验桌面使用独立的用户目录。首次安装按前面的完整安装流程执行，已有 6.8 桌面只需覆盖安装 APK 后执行下面的增量安装。先退出桌面，不要清除应用数据。宿主需有本项目的交叉编译工具链、GNU patch、tar 和 unzip。增量安装预留 2 GiB 平板空间。
 
 ```sh
 tools/prepare-plasma.sh plasma68
 tools/install-apps68.sh "$SERIAL"
 ```
 
-- `desktop/plasma68.lock` 的 797 个底包保持不变。`desktop/apps68.lock` 增加 264 个从签名索引选出的包。安装脚本在宿主校验并解包，然后在桌面目录更新动态库、MIME、GSettings 和证书缓存。仍然不能用 APT 管理这个混合快照。
+- `desktop/plasma68.lock` 的 797 个底包保持不变。`desktop/apps68.lock` 增加 284 个从签名索引选出的包。安装脚本在宿主校验并解包，然后在桌面目录更新动态库、MIME、GSettings 和证书缓存。仍然不能用 APT 管理这个混合快照。
 - 默认用 Dolphin 打开目录，KWrite 打开文本和常见代码，Gwenview 打开常见图片，Krita 5.3.5 打开 KRA，Firefox ESR 打开 HTML 和网页。已有 mimeapps.list 保留。Krita 使用 Qt 5 Wayland 软件画布，启用 OpenGL 可能在打开图片时触发断言。KWin 仍使用 Zink 和 Turnip。
 - Ghostty 1.4.0 继续使用本项目的 Linux 5.4 兼容构建。终端工具有 curl、wget、git、btop、tree、ncdu、zoxide、fzf、Yazi、ya 和 fastfetch。Yazi 使用 [官方 ARM64 GNU 发行包](https://github.com/sxyazi/yazi/releases/tag/v26.9.1)。安装脚本固定 Ghostty 和 Yazi 下载摘要。
-- Android 限制了全局 CPU 和网络统计。`/usr/local/bin/btop` 由 Debian btop 1.4.8 源码和 `desktop/btop-android.patch` 编译，显示内存和可见进程。进程 CPU 占比按运行时间和 CPU 核数估算。Debian 原始程序仍在 `/usr/bin/btop`，直接运行会因无法读取 /proc/stat 而退出。
+- 额外预装 Neovim（`nvim`）、FFmpeg（含 `ffprobe`）、mpv、ripgrep（`rg`）、jq 和 fd-find（`fdfind`）。KWrite 保留为默认编辑器。运行 `tests/apps68.sh "$SERIAL"` 检查 btop 交互、编辑器写入、搜索和视频编解码。测试只在临时目录写入样例，mpv 的自动化检查使用空输出。平板另行验证了 `gpu-next` 显示无声视频。
+- Android 限制了全局 CPU 和网络统计。`/usr/local/bin/btop` 由 Debian btop 1.4.8 源码和 `desktop/btop-android.patch` 编译，显示内存和可见进程。进程 CPU 占比按运行时间和 CPU 核数估算。`/usr/bin/btop` 使用同一适配版。旧配置中的 CPU 和网络面板会在运行时被过滤。选择进程时也跳过单独的 CPU 重绘，避免读取受限的 `/proc/stat`。
 - `celestia` 是 NativeGuest 映射的普通用户。安装了 Zsh 的环境默认使用 `/usr/bin/zsh`，可用 `getent passwd celestia` 查看。维护终端继续使用模拟 root 和 Bash。`/bin/sh` 保持 Debian 默认。三个环境各有自己的 HOME。
 - `desktop/estoile.zshrc` 提供简洁提示符、Git 分支、历史记录、补全、自动建议、语法高亮、zoxide 和 fzf。Ctrl+R 搜索历史，`z` 跳转目录。不加载 Bash 脚本、Oh My Zsh 或第三方镜像环境变量。安装只在缺少 .zshrc 时创建文件。
 
