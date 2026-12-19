@@ -31,7 +31,13 @@ Quick start 能创建测试库并显示 Welcome 和关系图。日志报告 WebG
 
 ## Flatseal 2.4.1
 
-对照 DroidDeck effe93d04 的 flatpak.md、droiddeck-flatpak-setup、droiddeck-flatpak、droiddeck-bwrap 和 BwrapSpawner 的映射、临时总线、文件描述符及生命周期。保留用户级安装和签名校验，不移植依赖 proot 的运行路径。Flatpak 1.18.6 使用该版本 DroidDeck 随附的 Flathub 仓库描述文件。运行会话提供 GuestNameService。
+以下记录保留 0.24.0 的故障复现步骤。0.25.0 日用部署和测试结果见 [Flatpak](FLATPAK.md)。
+
+本轮只在临时副本安装 Flatpak 1.18.6、Flathub 用户级远端和 Flatseal。清理副本后日用系统没有 flatpak 命令。下列命令要求已准备测试副本、仓库描述文件和 GuestNameService，不能直接在日用 Ghostty 中复现。
+
+对照 DroidDeck effe93d04，flatpak.md 主要描述 PRoot，实际 droiddeck-session 和 droiddeck-flatpak-run 通过 FLATPAK_BWRAP 指定 droiddeck-bwrap。无需重新映射时它可直接执行，否则把挂载、文件描述符和启动请求交给 Android 的 BwrapSpawner。在 NativeGuest 会话中，run 先尝试 nativeLaunch，检查运行时兼容性并为子进程构造独立的根目录和绑定映射。原生路径不可用或父会话使用 PRoot 时才走 PRoot。未采集用户的 DroidDeck 启动日志，无法断定其实际分支。
+
+Estoile 测试仅复用 Flathub 仓库描述文件，保留签名检查，未移植上述启动链。安装触发器的 bwrap 报错和运行时的 mkdirat 报错是两个观测点，后者还需独立定位。免 proot 适配应对照 BwrapSpawner.nativeLaunch，明确报告不兼容的运行时。
 
 原版 libglnx 在安装 GNOME 50 运行时时报告 statx 缺少挂载 ID。测试库只对有效文件描述符的 AT_EMPTY_PATH 查询从 /proc/self/fdinfo 读取内核挂载 ID，保留其他查询结果。主机完成 tools/runtime.sh 交叉工具链准备后构建，将输出放入测试副本 /pkgtest。
 

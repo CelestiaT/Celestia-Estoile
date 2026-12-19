@@ -9,6 +9,8 @@ python3 - "$apk" <<'PY'
 import io, ssl, sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as apk:
     assert apk.read("assets/places.py") == open("app/src/main/assets/places.py", "rb").read()
+    for name in ("estoile-bwrap", "estoile-documents", "documents.service", "flatpak", "flathub.flatpakrepo"):
+        assert apk.read("assets/flatpak/" + name) == open("app/src/main/assets/flatpak/" + name, "rb").read()
     assert apk.read("assets/sid-boot.sha256") == open("app/src/main/assets/sid-boot.sha256", "rb").read()
     assert 'lib/arm64-v8a/libddexec.so' in apk.namelist()
     for name in ("estoile-fastfetch.txt", "session.conf", "layout.js", "favorite.sh"):
@@ -16,7 +18,7 @@ with zipfile.ZipFile(sys.argv[1]) as apk:
         assert data, name
         if name == "estoile-fastfetch.txt":
             assert data == open("Estoile-Design/distro_icon/" + name, "rb").read()
-    for path in ("lib/arm64-v8a/libffi.so", "lib/arm64-v8a/libwayland-server.so",
+    for path in ("assets/estoile-flatpak.so", "lib/arm64-v8a/libffi.so", "lib/arm64-v8a/libwayland-server.so",
                  "lib/arm64-v8a/libestoiledma.so", "lib/arm64-v8a/libestoilewayland.so", "assets/wayland/kgsl68.so", "assets/wayland/libestoile-pen68.so", "assets/wayland/target", "assets/wayland/estoile-clipboard", "assets/wayland/libestoile-pen.so",
                  "assets/wayland/libwayland-client.so.0", "assets/wayland/libffi.so.8"):
         elf = apk.read(path)
@@ -74,4 +76,5 @@ with zipfile.ZipFile(sys.argv[1]) as apk:
     for path in quick.namelist() + desktop.namelist() + gl.namelist() + apk.namelist() + root.namelist() + base.namelist() + gpu.namelist():
         assert not any(s in path.lower() for s in ('proot', 'steam', 'proton', 'wine', 'qemu')), path
 PY
+python3 tests/flatpak.py
 bash tests/smoke.sh

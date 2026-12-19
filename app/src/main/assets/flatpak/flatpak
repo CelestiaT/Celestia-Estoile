@@ -1,0 +1,18 @@
+#!/bin/sh
+# Managed by Celestia-Estoile
+# Keep the D-Bus proxy path below sockaddr_un.sun_path on the managed slots.
+if [ "$XDG_RUNTIME_DIR" = /run/estoile ]; then
+    export XDG_RUNTIME_DIR=/run/fp
+    mkdir -p -m 700 "$XDG_RUNTIME_DIR" || exit 1
+    mkdir -p -m 700 /run/estoile/.flatpak || exit 1
+    for name in wayland-1 pulse bus .flatpak; do
+        link=$XDG_RUNTIME_DIR/$name
+        [ -L "$link" ] || ln -s "../estoile/$name" "$link" || [ -L "$link" ] || exit 1
+    done
+fi
+export FLATPAK_BINARY=/usr/local/bin/flatpak
+export FLATPAK_BWRAP=/usr/local/bin/estoile-bwrap
+export XDG_DATA_DIRS="$HOME/.local/share/flatpak/exports/share:/usr/local/share:/usr/share"
+# Keep this compatibility library local to Flatpak and its helpers.
+export LD_PRELOAD="${LD_PRELOAD:?}:${DDNATV_ROOT:?}/usr/local/lib/estoile-flatpak.so"
+exec /usr/bin/flatpak "$@"

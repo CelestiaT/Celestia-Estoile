@@ -1,0 +1,48 @@
+# M4.2 用户级 Flatpak
+
+0.25.0-dev 在受管理的 Sid ARM64 桌面支持用户级 Flatpak。用 celestia 在 Ghostty 或 Konsole 中执行。首次安装应用还会下载共享运行时，建议预留数 GB。
+
+```sh
+command -v flatpak
+flatpak --version
+flatpak remotes --user
+flatpak install --user flathub com.github.tchx84.Flatseal
+flatpak run com.github.tchx84.Flatseal
+flatpak update --user com.github.tchx84.Flatseal
+flatpak uninstall --user com.github.tchx84.Flatseal
+```
+
+**只安装可信软件。** Android 仍以应用 UID 运行所有这些进程。NativeGuest 用路径映射模拟挂载，没有独立的内核命名空间、只读挂载或标准 bubblewrap 的安全隔离。Flatseal 能查看和修改 Flatpak 权限记录，不能保证强制限制网络或文件访问。Flathub 及其应用更新与固定的 Debian 快照分别管理。
+
+## 部署
+
+完成 M4.1 快照和 APT 索引部署后退出桌面。安装对应调试 APK，再对目标槽运行以下命令。新安装的 APK 没有内置 Sid 软件包。
+
+```sh
+tools/m4-preload.sh "$SERIAL" "$SLOT" flatpak
+```
+
+- desktop/m4-flatpak.lock 固定了 29 个包的路径与 SHA256。使用 APT 安装 Flatpak、GTK Portal 及 PyGObject，保留 GPG 验证。当前快照的 KDE Portal 依赖 Plasma 6.7，与 6.8 冲突。使用 GTK 后端。
+- 配置 celestia 的 Flathub 用户仓库，保留同名已有配置。桌面关闭时 Android DNS 服务尚未启动，可能提示额外元数据下载失败。进入 Plasma 后用 `flatpak remote-info --user flathub com.github.tchx84.Flatseal` 验证在线访问。
+- 首次进入后命令应解析到 /usr/local/bin/flatpak。直接调用 /usr/bin/flatpak 会跳过兼容层。菜单和 D-Bus 启动项由 FLATPAK_BINARY 在安装时生成。旧版测试导出若指向 /usr/bin/flatpak，可在新环境重新安装对应应用。
+- 启动失败时先确认运行时是 aarch64，且 glibc 可加载 NativeGuest。没有 PRoot、FEX、x86 模拟或通用静态程序回退。按需安装的 GL 扩展、嵌套沙箱、依赖 systemd 和仅支持 X11 的程序需要单独验证。
+
+## 对照和故障回归
+
+对照仓库内 DroidDeck effe93d04ebfa3d873c627a6f2c28f0870ceb266 的 SessionFiles、SessionService、FlatpakManager、droiddeck-session、droiddeck-flatpak-setup、droiddeck-flatpak、droiddeck-flatpak-run、droiddeck-bwrap、BwrapSpawner、ElfRunpath、droiddeck-documents 和配套测试。脚本与 Kotlin 移植部分沿用 GPLv3。采用用户仓库、导出目录、代理、原生运行时启动与文件描述符交接。保留 Sid 的 APT、CLI、Wayland 与已有会话总线，不启动商店、游戏环境或独立系统总线。
+
+| 旧入口和现象 | 处理及验收 |
+| --- | --- |
+| 安装 GNOME 50 时 statx 缺少挂载 ID | 仅给 Flatpak 命令链加载兼容库。AT_EMPTY_PATH 查询从 fdinfo 读取内核挂载 ID。旧验证见 PACKAGE-TESTS.md。 |
+| 运行时报 mkdirat(home) 只读 | libglnx 直接调用 SYS_open_tree 打开 Android 根。返回 ENOSYS 触发其自身的 openat 路径，在 HOME 下正确建立 .var/app。 |
+| bwrap 无法读取 overflowuid | 仅通过 FLATPAK_BWRAP 指向兼容程序。解析参数 FD、保留共享锁，简单请求本地执行。重映射请求由同 UID 套接字交给 FlatpakSpawner，按需用 SCM_RIGHTS 传递 FD。 |
+| ldconfig 后应用退出 159 | 首次启动和后续 exec 都使用临时适配的 glibc 与 loader，不改 OSTree 对象。进程退出时回传状态并清理目录，断开时终止子进程。 |
+| 代理套接字路径长达 108 字节 | Flatpak 使用 /run/fp，链接回会话的 Wayland、总线、音频与 .flatpak 实例信息。代理的 .flatpak-info 存于私有会话目录，下次启动清理。 |
+| Plasma 能搜索却不能启动 | 同时加载用户导出的 applications 和 dbus-1/services。用实际菜单搜索并点击，确认 D-Bus 成功激活且窗口可操作。 |
+| FUSE 文档挂载失败 | 沿用 DroidDeck 的就地文档服务，只允许交还已可访问的文件。没有持久文档挂载，GetMountPoint 仍可能记录 No document store mount。 |
+
+在独立槽的 Ghostty 中可用 sh 执行 tests/flatpak-session.sh 重测安装、运行时、导出和窗口。本地 tools/verify.sh 验证 APK 资产、参数 FD、UID、映射和锁。DroidDeck 的 test_documents.py 将 SCRIPT 指向本仓库 app/src/main/assets/flatpak/estoile-documents 后，临时 D-Bus 下 11 项通过。
+
+DBY2-W00 独立测试槽实测 Flatpak 1.18.6、GNOME 50、Flatseal 2.4.1。测试安装加 --no-related 控制下载量。Ghostty 中卸载、重新安装、检查更新、启动通过，远端没有可用更新。重启后从菜单打开并切换网络权限，flatpak override --user --show 能读回 shared=network，恢复原值后卸载。测试应用不加入日用预装。
+
+2026-12-19 从目标设备查询 Flathub。com.wps.Office 没有 aarch64 引用，cn.wps.wps_365 有 aarch64/stable，使用 Freedesktop 26.08、X11 和约 798 MB 的额外 deb。仅核对元数据，尚未验证安装和编辑。

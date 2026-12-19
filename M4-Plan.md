@@ -193,7 +193,7 @@ DroidDeck `effe93d04` 的 Ubuntu 构建在原生 ARM64 主机配置基础包、�
 ### 应用兼容性边界
 
 1. 优先 Linux ARM64 预编译包，核对动态加载器、库和启动脚本。AppImage 优先测试[解包运行](https://docs.appimage.org/user-guide/troubleshooting/fuse.html)，另验 AppRun、辅助进程、Wayland 及 GPU。x86-64 程序另需指令集兼容方案。
-2. DroidDeck 在 droiddeck-session 设置 FLATPAK_BWRAP 及 XDG_DATA_DIRS，droiddeck-bwrap 处理套接字、文件描述符及 .flatpak-info，另有 test_bwrap_socket、test_bwrap_lock、test_bwrap_flatpak_info。本项目尚未移植该链路。模拟能安装不代表具备[标准 Flatpak 的隔离语义](https://docs.flatpak.org/en/latest/sandbox-permissions.html)。额外运行时、应用下载不在表内。
+2. DroidDeck 在 droiddeck-session 设置 FLATPAK_BWRAP 及 XDG_DATA_DIRS，droiddeck-bwrap 处理套接字、文件描述符及 .flatpak-info，另有 test_bwrap_socket、test_bwrap_lock、test_bwrap_flatpak_info。0.25.0 已适配[原生启动链路](FLATPAK.md)。模拟能安装不代表具备[标准 Flatpak 的隔离语义](https://docs.flatpak.org/en/latest/sandbox-permissions.html)。额外运行时、应用下载不在表内。
 3. Wine 12.0~rc2 的 ARM64 loader 和 libwine 出现在选包结果中。未测试 Windows 应用，也未引入 x86/x64 指令翻译、Proton 或游戏组件。Wine 维持用户自选。
 4. Node 脚本原先经 execve 和 posix_spawn 传入宿主绝对路径，npm 解析路径祖先时报 ENOENT。现在仅在客体 /usr/bin/node 和 /usr/bin/env node 解释器下去除客体根前缀，保留相对路径、宿主解释器及外部映射行为。
 

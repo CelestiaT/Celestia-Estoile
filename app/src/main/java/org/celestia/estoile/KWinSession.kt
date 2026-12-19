@@ -29,6 +29,7 @@ internal class KWinSession(
         else -> File(context.cacheDir, "kwroot")
     }
     private val height = if (plasma) PlasmaProfile.height(context, width) else width * 5 / 8
+    private var flatpak: FlatpakSpawner? = null
     private val fcitx = plasma && PlasmaProfile.managed(root) && File(root, "usr/bin/fcitx5").canExecute()
     private val clientName = when {
         plasma -> "plasmashell"
@@ -256,7 +257,9 @@ internal class KWinSession(
                 put("MOZ_ENABLE_WAYLAND", "1")
                 put("LD_LIBRARY_PATH", (overlay?.let { "$it:" } ?: "") +
                     "/usr/lib/aarch64-linux-gnu/libproxy:/usr/lib/aarch64-linux-gnu/pulseaudio")
-                put("XDG_DATA_DIRS", "/usr/local/share:/usr/share")
+                put("XDG_DATA_DIRS", if (flatpak != null)
+                    "/home/celestia/.local/share/flatpak/exports/share:/usr/local/share:/usr/share"
+                    else "/usr/local/share:/usr/share")
                 put("XDG_MENU_PREFIX", "plasma-")
                 put("XDG_CONFIG_DIRS", "/etc/xdg")
                 put("XDG_SESSION_DESKTOP", "KDE")
@@ -287,8 +290,40 @@ internal class KWinSession(
         }
     }
 
+    private fun prepareFlatpak() {
+        if (!plasma || !PlasmaProfile.managed(root) || !File(root, "usr/bin/flatpak").canExecute()) return
+        val wrapper = File(root, "usr/local/bin/flatpak")
+        check(!wrapper.exists() || wrapper.bufferedReader().useLines { lines ->
+            lines.take(3).any { it == "# Managed by Celestia-Estoile" || it == "# Keep the compatibility library local to the Flatpak command." }
+        }) { "Existing local Flatpak wrapper left intact" }
+        fun stage(source: String, path: String, executable: Boolean) {
+            val dest = File(root, path)
+            dest.parentFile!!.mkdirs()
+            val temp = File.createTempFile("flatpak", ".tmp", dest.parentFile)
+            try {
+                context.assets.open(source).use { input -> temp.outputStream().use { input.copyTo(it) } }
+                if (executable) check(temp.setExecutable(true, true))
+                check(temp.renameTo(dest))
+            } finally { temp.delete() }
+        }
+        stage("estoile-flatpak.so", "usr/local/lib/estoile-flatpak.so", false)
+        stage("flatpak/estoile-bwrap", "usr/local/bin/estoile-bwrap", true)
+        if (File(root, "usr/lib/python3/dist-packages/gi").isDirectory) {
+            stage("flatpak/estoile-documents", "usr/local/bin/estoile-documents", true)
+            stage("flatpak/documents.service", "run/estoile/services/org.freedesktop.portal.Documents.service", false)
+        }
+        val info = File(run, "proxy-info")
+        if (info.exists()) DebianRuntime.discard(info)
+        check(info.mkdir())
+        Os.chmod(info.path, 448)
+        stage("flatpak/flatpak", "usr/local/bin/flatpak", true)
+        val binds = shell.env.first { it.startsWith("DDNATV_BINDS=") }.substringAfter('=')
+        flatpak = FlatpakSpawner(context, root, binds)
+    }
+
     fun run(render: (Process, File) -> Unit) {
         prepare()
+        runCatching { prepareFlatpak() }.onFailure { android.util.Log.e("Estoile", "Flatpak unavailable", it) }
         if (plasma && PlasmaProfile.managed(root) && root.name == DesktopSlots.daily(context)) {
             runCatching {
                 val script = context.assets.open("places.py").bufferedReader().use { it.readText() }
@@ -310,7 +345,17 @@ internal class KWinSession(
             check(mime.waitFor(30, TimeUnit.SECONDS) && mime.exitValue() == 0 &&
                 File(root, "usr/share/mime/mime.cache").isFile) { "MIME 索引失败" }
         }
-        bus = launch("dbus-daemon","--nofork","--config-file=/etc/estoile-session.conf")
+        val busConfig = if (flatpak != null) {
+            // Keep the dpkg-owned session.conf intact. Create the service
+            // directory before dbus-daemon installs its inotify watch.
+            val services = "/home/celestia/.local/share/flatpak/exports/share/dbus-1/services"
+            File(root, services).mkdirs()
+            val template = File(root, "etc/estoile-session.conf").readText()
+            File(run, "flatpak-session.conf").writeText(template.replace(
+                "</busconfig>", "  <servicedir>$services</servicedir>\n</busconfig>"))
+            "/run/estoile/flatpak-session.conf"
+        } else "/etc/estoile-session.conf"
+        bus = launch("dbus-daemon","--nofork","--config-file=$busConfig")
         for (i in 0..150) {
             if (File(run,"bus").exists() || bus?.isAlive != true) break
             Thread.sleep(20)
@@ -448,6 +493,8 @@ internal class KWinSession(
     }
 
     private fun stopChildren() {
+        flatpak?.close()
+        flatpak = null
         writer?.interrupt()
         for (child in children.asReversed()) {
             if (!child.isAlive) continue
