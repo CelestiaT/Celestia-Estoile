@@ -21,3 +21,11 @@ DBY2-W00 的旧版事件日志中，18:15 至 18:16 同一任务叠了三组 Mai
 ## 回归
 
 运行 `python3 tests/desktop-theme.py`。真机自动化前请保存并退出桌面，保持解锁。运行 `adb shell am instrument -w org.celestia.estoile/.ResumeTest` 检查窗口重建和 Konsole。正常进入桌面并打开一个 Dolphin 后执行 `tests/resume.sh "$SERIAL"`，用旧日志中两种启动标志重复按 Home 和打开图标，检查任务栈、应用进程、KWin、plasmashell 与 Dolphin PID。
+
+### 0.23.1-dev
+
+DBY2-W00 默认输出改为 2100 × 1380，保持屏幕比例。升级保留显式选择，已有设备可在「分辨率」中切换。面板高度、单行托盘和 KDE 缩放均由用户配置决定。旧的 KCM 和笔迹回放仍按宽度 1920 校准，日用桌面走 PlasmaProfile 和 SessionEngine 的实际分辨率。
+
+设备同时运行多个 Android 用户时，恢复脚本按当前用户过滤 PID 和任务记录。真机 ResumeTest 在窗口重建后保留同一 KWin 会话和 Konsole 进程，Zsh 执行 fastfetch 并检出字符画与 Kernel 字段。FullscreenTest 通过启动器验证了 2800 × 1840 全屏窗口、工具条、备用键盘与托盘配置。
+
+2100 × 1380 真机回归中，kscreen-doctor 与 fastfetch 均报告 WL-0 为 60 Hz。tests/resume.sh 连续三次从 Home 恢复后，Android 应用、KWin、plasmashell、Dolphin 的 PID 均未变，任务中只有一组启动器与桌面窗口。此检查未模拟厂商长期休眠回收。

@@ -10,7 +10,7 @@ DroidDeck 的 tools/linuxfs/desktop/droiddeck-desktop、desktop-kde 和 Ubuntu �
 
 - 应用启动后显示标志和逐字标题。用户选择页是 Android 启动器，两个入口不提供密码认证或 Android 提权。celestia 进入日用桌面，root 打开显示、共享、输入和维护页。独立 Debian 13 终端仍供诊断。
 - 用手指双击屏幕左上角 42 dp 区域，或按 Android 返回键、Ctrl+Alt+Home 切换工具条。鼠标捕获时部分 Android 返回事件被系统映射为中键，可直接双击左上角。点「返回」退出会话，APT 事务仍受退出锁保护。「收起」仅隐藏工具条。
-- 登录页、启动过渡与 Plasma 使用同一张居中裁切壁纸。DBY2-W00 的 2800 × 1840 屏幕默认渲染 1920 × 1262，尺寸按宽度和屏幕比例取整到偶数。KWin、Wayland、手写笔逻辑高度、触摸和鼠标映射使用同一输出比例。Android 备用键盘显示时主动缩小可见桌面，避免遮住输入区。
+- 登录页、启动过渡与 Plasma 使用同一张居中裁切壁纸。DBY2-W00 的 2800 × 1840 屏幕默认渲染 2100 × 1380（宽高均为原屏的 75%）。已保存的分辨率继续生效，仍可选择 1920 × 1262，尺寸按宽度和屏幕比例取整到偶数。KWin、Wayland、手写笔逻辑高度、触摸和鼠标映射使用同一输出比例。Android 备用键盘显示时主动缩小可见桌面，避免遮住输入区。
 - APK 从 Estoile-Design 选取应用图标、启动图、用户头像、壁纸和 fastfetch 字符画。首次初始化写入 ~/.face.icon 和 fastfetch 配置，保留用户已有文件。仅替换项目旧默认壁纸。面板更改前备份为 ~/.config/plasma-org.kde.plasma.before-estoile-v38，迁移标记为 ~/.config/.estoile-panel-v38。
 - 新打包的 estoile-plasma 不再安装天光。已部署的受保护包在用户目录通过 Hidden=true 覆盖旧 desktop 文件，移除任务栏和活动管理器收藏。保留包管理器名下的旧文件，避免破坏校验。独立 Qt Quick 测试素材不在日用菜单中。
 
