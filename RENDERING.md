@@ -139,3 +139,15 @@ python3 tests/scroll-motion.py scroll.mkv
 参考 DroidDeck effe93d04 的 ModeSettingsDialog、SessionPrefs、SessionDisplay、SessionActivity、SessionState.outputSize、SessionService 和 SessionDisplayTest。MATCH_SCREEN 取面板尺寸。Estoile 仅面向横屏 DBY2-W00，在 PlasmaProfile 增加 2800 宽度，继续以屏幕比例计算偶数高度。保留 2100 默认值、无效设置回退、SessionEngine 的模式舍入和 WaylandActivity 的输入映射。无需更换 KWin 补丁、显存分配、同步或 Bitmap 回退路径。
 
 真机从登录页选择 2800 × 1840，100%，进入 Plasma，点击底栏 Firefox。实验开关开启。在 about:support 的 Graphics 栏确认 Display0 为 2800x1840@60Hz、Window Protocol 为 wayland。WebGL 1 为 Mesa zink Vulkan 1.3 Turnip Adreno 660。Compositing 为 WebRender (Software)。Decision Log 中 HW_COMPOSITING 被平台阻止，WEBRENDER 为 FEATURE_FAILURE_SOFTWARE_GL，DMABUF 为 FEATURE_FAILURE_NO_DRM_DEVICE。后者属于 Firefox 自己的能力检测，KWin 到 Android 的 DMA-BUF 交接仍是单独的路径。未定位具体检测条件或各段耗时。测试后恢复 2100 × 1380、100%，保留实验开关。原生模式其余倍率只测尺寸计算。
+
+### 浏览器替换实测 · 0.30.4
+
+对照 DroidDeck effe93d04 的 runtime.sh、firefox-droiddeck.js、droiddeck-desktop、droiddeck-desktop-gpu、NativeGuest 的 signals.c / files.c 和 test_desktop_{firefox_software,chromium_apps}.py。普通 Chromium 应用沿用自身入口，未见已验证的通用浏览器硬件合成方案。沿用 Wayland、Zink、Kopper，保留本项目的进程隔离设置。未引入游戏包装、额外关闭沙箱或改变默认应用。
+
+DBY2-W00 原生分辨率档 150%，从 Ghostty 使用 Debian 20261218T140000Z arm64 快照索引校验后，以 dpkg-deb -x 解到临时目录。两个候选使用独立空配置和实验模式同款 Zink 环境。未与旧版在相同分辨率做性能对比。
+
+- firefox 162.0.1-1 运行 usr/lib/firefox/firefox -no-remote -profile 临时目录 about:support#graphics，widget.wayland.vsync.enabled=false。WebGL 为 Zink / Turnip Adreno 660，Compositing 仍为 WebRender (Software)，Decision Log 为 FEATURE_FAILURE_SOFTWARE_GL。
+- 另开空配置，设置 gfx.webrender.all 和 layers.acceleration.force-enabled 为 true，gfx.webrender.compositor 和 widget.dmabuf.enabled 为 false，MESA_VK_WSI_DEBUG=sw。窗口仅显示 KWin 标题栏，内容透明。此组合不能作为日用配置，未单独归因。
+- chromium 与 chromium-common 156.0.8078.149-1，补充 libxnvctrl0。运行 usr/lib/chromium/chromium --ozone-platform=wayland --user-data-dir=临时目录 --no-first-run --no-default-browser-check chrome://gpu。drmGetDevices2 返回 Permission denied，随后 No usable sandbox，未进入 GPU 诊断页。未安装系统级 SUID helper，未验证其他 Chromium 发行版。
+
+强制合成测试退出前的日志尾部反复出现 Shared memory PlatformHandle is not safe to map 及子进程 signal 11。另用 DroidDeck 的 MOZ_SHM_NO_SEALS=1 在独立临时配置中复测约 25 秒，仍然透明。第二轮日志尾部有 Sandbox: Couldn't list /dev 和 GL_EXT_shader_texture_lod 扩展检查报错。两次时长不同，只检查了末尾十行，不能推断崩溃消失或着色器检查就是故障原因。未将该环境变量加入日用启动器。
