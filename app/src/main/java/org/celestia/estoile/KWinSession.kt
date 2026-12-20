@@ -459,15 +459,6 @@ internal class KWinSession(
                 if (favorites?.isAlive == true) return
                 // A missing favorite should not prevent using All Applications.
                 inner = launch(clientName, "--no-respawn")
-                // Extra-data installation needs the live Flatpak bridge.
-                // Never block desktop startup or install in a test slot.
-                if (flatpak != null && root.name == DesktopSlots.daily(context) &&
-                    !File(root, "home/celestia/.local/share/estoile/wps-preloaded").isFile) {
-                    runCatching {
-                        val script = context.assets.open("flatpak/preload-wps").bufferedReader().use { it.readText() }
-                        launch("bash", "-c", script, report = "wps-preload")
-                    }.onFailure { android.util.Log.w("Estoile", "WPS preload deferred", it) }
-                }
             } else {
                 inner = if (quick) launch(clientName, "/usr/share/estoile/Sky.qml") else launch(clientName)
             }

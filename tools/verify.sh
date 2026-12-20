@@ -10,7 +10,8 @@ import io, ssl, sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as apk:
     assert apk.read("assets/places.py") == open("app/src/main/assets/places.py", "rb").read()
     assert apk.read("assets/Xwayland") == open("app/src/main/assets/Xwayland", "rb").read()
-    for name in ("preload-wps", "estoile-bwrap", "estoile-documents", "documents.service", "flatpak", "flathub.flatpakrepo"):
+    assert "assets/flatpak/preload-wps" not in apk.namelist()
+    for name in ("estoile-bwrap", "estoile-documents", "documents.service", "flatpak", "flathub.flatpakrepo"):
         assert apk.read("assets/flatpak/" + name) == open("app/src/main/assets/flatpak/" + name, "rb").read()
     assert apk.read("assets/sid-boot.sha256") == open("app/src/main/assets/sid-boot.sha256", "rb").read()
     assert 'lib/arm64-v8a/libddexec.so' in apk.namelist()
@@ -79,6 +80,5 @@ with zipfile.ZipFile(sys.argv[1]) as apk:
 PY
 python3 tests/flatpak.py
 bash tests/wps-net.sh
-bash tests/wps-preload.sh
 python3 tests/x11-launch.py
 bash tests/smoke.sh

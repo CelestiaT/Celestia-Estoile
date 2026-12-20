@@ -68,11 +68,9 @@ bash tests/wps-session.sh
 
 ## WPS 365
 
-从 0.26.2-dev 起，已部署 Flatpak 和 Flathub 的日用桌面会在 Plasma 启动后后台预装 cn.wps.wps_365 的 aarch64/stable 版本。仅在 celestia 用户下安装，下载来源为 Flathub 及其清单指定的额外资源。APK 和系统归档不内嵌 WPS 二进制。版本随 Flathub 变化，独立于 Debian 快照。
+从 0.26.3-dev 起，WPS 365 按需安装。启动 Plasma 不再触发下载，旧版已安装的 WPS 和用户数据保留。已部署 Flatpak 和 Flathub 的桌面可以直接在终端安装，无需手动配置兼容库或套接字路径。版本随 Flathub 变化，独立于 Debian 快照。建议预留 7 GiB 用于下载和解包。
 
-预装前检查至少 7 GiB 可用空间，这是针对本次版本设置的预留值。首次安装时请保持网络和会话运行。空间不足、网络失败或安装中断时可在下次启动日用桌面重试。已有安装会被识别。确认已装后写入 ~/.local/share/estoile/wps-preloaded，之后手动卸载不会在下次启动时被撤销。开发版可通过 adb shell run-as org.celestia.estoile cat cache/plasma68/wps-preload.log 检查安装记录。
-
-首次启动需自行阅读和决定是否接受协议。建议先把文档副本放到 ~/Documents，从 WPS 内打开。需要手动重装时可执行以下命令。
+首次启动需自行阅读和决定是否接受协议。建议先把文档副本放到 ~/Documents，从 WPS 内打开。安装或重装时可执行以下命令。
 
 ```sh
 flatpak install --user --no-related flathub cn.wps.wps_365
