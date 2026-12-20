@@ -9,6 +9,8 @@ class DesktopSessionService : Service() {
     companion object {
         private const val CHANNEL = "desktop"
         private var current: SessionEngine? = null
+        internal fun busy() = current != null
+
         internal fun acquire(activity: WaylandActivity): SessionEngine {
             current?.takeUnless { it.stopped }?.let { return it }
             val session = SessionEngine(activity.applicationContext, Intent(activity.intent))

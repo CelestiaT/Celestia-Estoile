@@ -33,7 +33,8 @@ internal object PlasmaProfile {
     fun root(context: Context, candidate: String? = null): File {
         val path = if (candidate == null) "m3/plasma68" else {
             require(candidate.matches(Regex("desktop[.][a-zA-Z0-9]{8}")))
-            "m4/$candidate"
+            if (File(context.filesDir,"systems/$candidate/.ready").isFile)
+                "systems/$candidate" else "m4/$candidate"
         }
         val root = File(context.filesDir.canonicalFile, path)
         check(root == root.canonicalFile)
@@ -76,9 +77,15 @@ internal object PlasmaProfile {
         }
     }
 
+    fun home(root: File): File {
+        val systems = root.parentFile!!
+        return if (systems.name == "systems") File(systems.parentFile, "users/celestia")
+            else File(root, "home/celestia")
+    }
+
     fun prepare(context: Context, root: File) {
         GuestNameService.ensureStarted(root)
-        val home = File(root, "home/celestia")
+        val home = home(root)
         val packaged = managed(root)
         fun asset(source: String, dest: File) {
             dest.parentFile!!.mkdirs()

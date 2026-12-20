@@ -55,7 +55,7 @@ object DebianRuntime {
         val desktop = desktopRoot != null
         val root = desktopRoot ?: File(context.filesDir, "trixie")
         if (!desktop && !root.exists()) install(context, root)
-        val home = File(if (desktop) root else context.filesDir, "home/celestia").apply { mkdirs() }
+        val home = (if (desktop) PlasmaProfile.home(root) else File(context.filesDir,"home/celestia")).apply { mkdirs() }
         val shm = File(root, "dev/shm").apply { mkdirs() }
         File(root, "home/celestia").mkdirs()
         val hook = File(root, "usr/lib/libddnatv-hook.so")

@@ -9,22 +9,25 @@ android {
         applicationId = "org.celestia.estoile"
         minSdk = 28
         targetSdk = 36
-        versionCode = 41
-        versionName = "0.28.0-preview"
+        versionCode = 42
+        versionName = "0.30.0"
         ndk { abiFilters += "arm64-v8a" }
     }
     packaging.jniLibs {
         useLegacyPackaging = true
         keepDebugSymbols += "**/*.so"
     }
-    sourceSets["main"].apply {
-        assets.directories.add("build/runtime/assets")
+    sourceSets["debug"].apply {
         assets.directories.add("build/base")
         assets.directories.add("build/desktop")
         assets.directories.add("build/quick-manifest")
+        assets.directories.add("build/graphics")
+        assets.directories.add("build/runtime/assets")
+    }
+    sourceSets["release"].assets.directories.add("build/release-runtime")
+    sourceSets["main"].apply {
         assets.directories.add("build/brand/assets")
         res.directories.add("build/brand/res")
-        assets.directories.add("build/graphics")
         assets.directories.add("build/wayland/assets")
         jniLibs.directories.add("build/wayland/jniLibs")
         jniLibs.directories.add("build/runtime/jniLibs")
@@ -40,8 +43,17 @@ val prepareRuntime by tasks.registering(Exec::class) {
 }
 tasks.named("preBuild") { dependsOn(prepareRuntime) }
 
+val releaseRuntime by tasks.registering(Sync::class) {
+    dependsOn(prepareRuntime)
+    from(layout.buildDirectory.dir("runtime/assets")) {
+        include("libddnatv-hook.so", "estoile-flatpak.so", "estoile-wps-net.so", "x11-launch")
+    }
+    into(layout.buildDirectory.dir("release-runtime"))
+}
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(releaseRuntime) }
+
 dependencies {
-    implementation(files("../build/termux/terminal-emulator.aar", "../build/termux/terminal-view.aar"))
+    "debugImplementation"(files("../build/termux/terminal-emulator.aar", "../build/termux/terminal-view.aar"))
 }
 
 val prepareBase by tasks.registering(Exec::class) {
@@ -52,7 +64,7 @@ val prepareBase by tasks.registering(Exec::class) {
     outputs.dir(layout.buildDirectory.dir("base"))
     commandLine("python3", "tools/base.py")
 }
-tasks.named("preBuild") { dependsOn(prepareBase) }
+tasks.matching { it.name == "preDebugBuild" }.configureEach { dependsOn(prepareBase) }
 
 val prepareGpu by tasks.registering(Exec::class) {
     dependsOn(prepareRuntime)
@@ -78,7 +90,7 @@ val prepareKWin by tasks.registering(Exec::class) {
     outputs.dir(layout.buildDirectory.dir("desktop"))
     commandLine("bash", "-c", "tools/prepare-kwin.sh && python3 tools/kwin.py")
 }
-tasks.named("preBuild") { dependsOn(prepareKWin) }
+tasks.matching { it.name == "preDebugBuild" }.configureEach { dependsOn(prepareKWin) }
 
 val prepareQuick by tasks.registering(Exec::class) {
     dependsOn(prepareKWin)
@@ -91,7 +103,7 @@ val prepareQuick by tasks.registering(Exec::class) {
     outputs.file(layout.buildDirectory.file("images/quick.zip"))
     commandLine("python3", "tools/quick.py")
 }
-tasks.named("preBuild") { dependsOn(prepareQuick) }
+tasks.matching { it.name == "preDebugBuild" }.configureEach { dependsOn(prepareQuick) }
 
 val prepareBrand by tasks.registering(Sync::class) {
     val design = rootProject.file("Estoile-Design")

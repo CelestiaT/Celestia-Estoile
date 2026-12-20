@@ -25,18 +25,24 @@ internal object Sharing {
     data class Export(val home: File, val id: String, val hidden: Boolean)
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("sharing", Context.MODE_PRIVATE)
 
+    // Both offline generations expose the same HOME. Legacy test roots have separate homes.
+    private fun identity(ctx: Context) = if (SystemStore.current(ctx) != null) "users"
+        else DesktopSlots.daily(ctx)
+
     fun export(ctx: Context): Export? {
+        if (InstallService.busy) return null
         val token = prefs(ctx).getString("token", null) ?: return null
         val slot = DesktopSlots.daily(ctx) ?: return null
-        if (prefs(ctx).getString("slot", null) != slot) return null
-        val home = File(PlasmaProfile.root(ctx, slot), "home/celestia")
+        val identity = identity(ctx) ?: return null
+        if (prefs(ctx).getString("slot", null) != identity) return null
+        val home = PlasmaProfile.home(PlasmaProfile.root(ctx, slot))
         if (home.canonicalFile != home || !home.isDirectory) return null
-        return Export(home, "$slot:$token", prefs(ctx).getBoolean("hidden", false))
+        return Export(home, "$identity:$token", prefs(ctx).getBoolean("hidden", false))
     }
 
     fun configure(ctx: Context, enabled: Boolean, hidden: Boolean = false) {
         val edit = prefs(ctx).edit().clear()
-        if (enabled) edit.putString("slot", requireNotNull(DesktopSlots.daily(ctx)))
+        if (enabled) edit.putString("slot", requireNotNull(identity(ctx)))
             .putString("token", UUID.randomUUID().toString()).putBoolean("hidden", hidden)
         check(edit.commit())
         ctx.contentResolver.notifyChange(DocumentsContract.buildRootsUri(ctx.packageName + ".documents"), null)

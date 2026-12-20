@@ -12,4 +12,8 @@
     <instrumentation android:name=".AptExitTest" android:targetPackage="org.celestia.estoile" />
     <instrumentation android:name=".SlotTest" android:targetPackage="org.celestia.estoile" />
     <instrumentation android:name=".InterruptedInstallTest" android:targetPackage="org.celestia.estoile" />
+    <application>
+        <activity android:name=".TerminalActivity" android:screenOrientation="sensorLandscape"
+            android:windowSoftInputMode="adjustResize" android:exported="false"/>
+    </application>
 </manifest>

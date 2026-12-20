@@ -21,6 +21,7 @@ internal object DesktopSlots {
 
     // Published by the offline migration only after verifying the new HOME.
     fun daily(context: Context): String? {
+        SystemStore.current(context)?.let { return it }
         val marker = File(context.filesDir.canonicalFile, "m4/daily")
         if (!marker.exists()) return null
         check(marker.canonicalFile == marker.absoluteFile && marker.length() <= 32)
@@ -57,6 +58,10 @@ internal object DesktopSlots {
         val root = PlasmaProfile.root(context, target)
         val state = read(context)
         save(context, state.copy(booting = target))
+        verify(context, root)
+    }
+
+    fun verify(context: Context, root: File) {
         val buffer = ByteArray(131072)
         val entries = context.assets.open("sid-boot.sha256").bufferedReader().use { it.readLines() }
         check(entries.isNotEmpty())
@@ -85,7 +90,7 @@ internal object DesktopSlots {
 
     fun interrupted(context: Context, slot: String): Boolean {
         require(id.matches(slot))
-        return File(context.filesDir, "m4/$slot/var/lib/estoile/pending").isFile
+        return File(PlasmaProfile.root(context, slot), "var/lib/estoile/pending").isFile
     }
 
     fun choices(context: Context): List<Pair<String, String>> {

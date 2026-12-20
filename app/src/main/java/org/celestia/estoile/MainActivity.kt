@@ -15,9 +15,15 @@ import java.io.File
 class MainActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        if (!InstallService.busy) HomeArchive.recover(this)
         if (intent.action == android.content.Intent.ACTION_MAIN && DesktopSessionService.resume(this)) {
             if (!isTaskRoot) finish()
             else showLobbyOnReturn = true
+            return
+        }
+        if (!DesktopSlots.enabled(this) && (SystemStore.current(this) == null || InstallService.busy)) {
+            startActivity(android.content.Intent(this, InstallActivity::class.java))
+            finish()
             return
         }
         buildLobby(state)
@@ -45,7 +51,7 @@ class MainActivity : Activity() {
         row.addView(nav, LinearLayout.LayoutParams(dp(232), -1))
         val pages = FrameLayout(this).apply { background = shape(0xff241e2a, 28) }
         row.addView(pages, LinearLayout.LayoutParams(0,-1,1f))
-        val titles = listOf("桌面显示", "文件与剪贴板", "输入与手写笔", "维护与调试")
+        val titles = listOf("桌面显示", "文件与剪贴板", "输入与手写笔", "系统维护")
         val groups = titles.map { title ->
             val items = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -75,7 +81,7 @@ class MainActivity : Activity() {
         panel = groups[0]
         val legacy = File(filesDir, "m3/plasma68/.ready").isFile
         fun launchDesktop(slot: String?) {
-            if (DesktopSessionService.resume(this)) return
+            if (InstallService.busy || DesktopSessionService.resume(this)) return
             val context = this
             val launch = android.content.Intent(context, WaylandActivity::class.java)
                 .putExtra("kwin", true).putExtra("plasma", true)
@@ -94,7 +100,7 @@ class MainActivity : Activity() {
             } else if (slot != null && DesktopSlots.read(context).booting == slot) {
                 SettingsDialog(context)
                     .setTitle("上次启动未完成")
-                    .setMessage("可重试，或返回后在维护与开发测试中选择其他副本。")
+                    .setMessage("可重试，或返回后在系统维护中恢复旧系统。")
                     .setPositiveButton("重试") { _, _ -> enter() }
                     .setNegativeButton("返回", null).show()
             } else enter()
@@ -165,130 +171,140 @@ class MainActivity : Activity() {
         })
         label("共享权限和剪贴板内容可能被桌面应用读取，按需开启。", 14f)
         panel = groups[3]
-        label("root 为应用内的维护入口。下方独立终端使用 Debian 13 测试环境，日用 Sid 请在 Ghostty 中维护。", 15f)
-        val log = label("",14f)
-        val run = Button(this).apply { text = "验证 Debian 13 启动" }
-        panel.addView(run)
-        fun terminal(title: String, admin: Boolean) {
-            panel.addView(Button(this).apply {
-                text = title
-                setOnClickListener {
-                    startActivity(android.content.Intent(this@MainActivity, TerminalActivity::class.java)
-                        .putExtra("admin", admin))
-                }
-            })
-        }
-        terminal("打开 Debian 终端", false)
-        terminal("APT 维护终端 · 模拟 root", true)
-        val gpu = Button(this).apply { text = "验证 Adreno 660 离屏绘制" }
-        val zink = Button(this).apply { text = "Zink · OpenGL" }
-        panel.addView(LinearLayout(this).apply {
-            addView(gpu, LinearLayout.LayoutParams(0, -2, 1.45f))
-            addView(zink, LinearLayout.LayoutParams(0, -2, 1f))
-        })
+        label("本地系统镜像  ·  Debian Sid 20261218  ·  Plasma 6.8.4", 15f)
         panel.addView(Button(this).apply {
-            text = "启动 Wayland 测试"
+            text = "安装、备份与恢复"
             setOnClickListener {
-                startActivity(android.content.Intent(this@MainActivity, WaylandActivity::class.java)
-                    .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+                if (!DesktopSessionService.resume(this@MainActivity))
+                    startActivity(android.content.Intent(this@MainActivity, InstallActivity::class.java))
             }
         })
-        panel.addView(Button(this).apply {
-            text = "Turnip · DMA-BUF 动画"
-            setOnClickListener {
-                startActivity(android.content.Intent(this@MainActivity, WaylandActivity::class.java)
-                    .putExtra("dma", true).addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        if (DesktopSlots.enabled(this)) {
+            label("root 为应用内的维护入口。下方独立终端使用 Debian 13 测试环境，日用 Sid 请在 Ghostty 中维护。", 15f)
+            val log = label("",14f)
+            val run = Button(this).apply { text = "验证 Debian 13 启动" }
+            panel.addView(run)
+            fun terminal(title: String, admin: Boolean) {
+                panel.addView(Button(this).apply {
+                    text = title
+                    setOnClickListener {
+                        startActivity(android.content.Intent().setClassName(this@MainActivity, "org.celestia.estoile.TerminalActivity")
+                            .putExtra("admin", admin))
+                    }
+                })
             }
-        })
-        panel.addView(Button(this).apply {
-            text = "Turnip · 共享显存动画"
-            setOnClickListener {
-                startActivity(android.content.Intent(this@MainActivity, WaylandActivity::class.java)
-                    .putExtra("pool", true).addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
-            }
-        })
-        panel.addView(Button(this).apply {
-            text = "Zink · EGL 窗口"
-            setOnClickListener {
-                startActivity(android.content.Intent(this@MainActivity, WaylandActivity::class.java)
-                    .putExtra("zink", true).addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
-            }
-        })
-        panel.addView(Button(this).apply {
-            text = "KWin 6 · 嵌套桌面测试"
-            setOnClickListener {
-                startActivity(android.content.Intent(this@MainActivity, WaylandActivity::class.java)
-                    .putExtra("kwin", true).addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
-            }
-        })
-        if (DesktopSlots.enabled(this) && File(filesDir, "m4").isDirectory) {
-            if (legacy) panel.addView(Button(this).apply {
-                text = "旧版 Plasma 6.8 · 单次启动（独立资料）"
-                setOnClickListener { launchDesktop(null) }
+            terminal("打开 Debian 终端", false)
+            terminal("APT 维护终端 · 模拟 root", true)
+            val gpu = Button(this).apply { text = "验证 Adreno 660 离屏绘制" }
+            val zink = Button(this).apply { text = "Zink · OpenGL" }
+            panel.addView(LinearLayout(this).apply {
+                addView(gpu, LinearLayout.LayoutParams(0, -2, 1.45f))
+                addView(zink, LinearLayout.LayoutParams(0, -2, 1f))
             })
             panel.addView(Button(this).apply {
-                text = "Sid 副本 · 单次启动"
+                text = "启动 Wayland 测试"
                 setOnClickListener {
-                    val choices = runCatching { DesktopSlots.choices(context) }.getOrElse {
-                        Toast.makeText(context, it.message, Toast.LENGTH_LONG).show()
-                        return@setOnClickListener
-                    }
-                    SettingsDialog(context)
-                        .setTitle("Sid 独立目录 · 各自保留文件和设置")
-                        .setItems(choices.map { it.first }.toTypedArray()) { _, index ->
-                            val slot = choices[index].second
-                            launchDesktop(slot)
-                        }.setNegativeButton("取消", null).show()
+                    startActivity(android.content.Intent(this@MainActivity, WaylandActivity::class.java)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
                 }
             })
-        }
-        val preview = ImageView(this).apply {
-            visibility = View.GONE
-            adjustViewBounds = true
-            maxHeight = (200 * dp).toInt()
-        }
-        panel.addView(preview)
-        fun graphics(useZink: Boolean) {
-            zink.isEnabled = false
-            gpu.isEnabled = false
-            run.isEnabled = false
-            preview.visibility = View.GONE
-            log.text = ""
-            Thread {
-                try {
-                    val report: (String) -> Unit = { line -> runOnUiThread { log.append("$line\n") } }
-                    val frame = if (useZink) ZinkProbe.run(applicationContext, report)
-                        else GpuProbe.run(applicationContext, report)
-                    runOnUiThread {
-                        preview.setImageBitmap(frame)
-                        preview.visibility = View.VISIBLE
-                        log.append(if (useZink) "Zink 验证通过" else "GPU 离屏绘制通过")
+            panel.addView(Button(this).apply {
+                text = "Turnip · DMA-BUF 动画"
+                setOnClickListener {
+                    startActivity(android.content.Intent(this@MainActivity, WaylandActivity::class.java)
+                        .putExtra("dma", true).addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+                }
+            })
+            panel.addView(Button(this).apply {
+                text = "Turnip · 共享显存动画"
+                setOnClickListener {
+                    startActivity(android.content.Intent(this@MainActivity, WaylandActivity::class.java)
+                        .putExtra("pool", true).addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+                }
+            })
+            panel.addView(Button(this).apply {
+                text = "Zink · EGL 窗口"
+                setOnClickListener {
+                    startActivity(android.content.Intent(this@MainActivity, WaylandActivity::class.java)
+                        .putExtra("zink", true).addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+                }
+            })
+            panel.addView(Button(this).apply {
+                text = "KWin 6 · 嵌套桌面测试"
+                setOnClickListener {
+                    startActivity(android.content.Intent(this@MainActivity, WaylandActivity::class.java)
+                        .putExtra("kwin", true).addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+                }
+            })
+            if (DesktopSlots.enabled(this) && File(filesDir, "m4").isDirectory) {
+                if (legacy) panel.addView(Button(this).apply {
+                    text = "旧版 Plasma 6.8 · 单次启动（独立资料）"
+                    setOnClickListener { launchDesktop(null) }
+                })
+                panel.addView(Button(this).apply {
+                    text = "Sid 副本 · 单次启动"
+                    setOnClickListener {
+                        val choices = runCatching { DesktopSlots.choices(context) }.getOrElse {
+                            Toast.makeText(context, it.message, Toast.LENGTH_LONG).show()
+                            return@setOnClickListener
+                        }
+                        SettingsDialog(context)
+                            .setTitle("Sid 独立目录 · 各自保留文件和设置")
+                            .setItems(choices.map { it.first }.toTypedArray()) { _, index ->
+                                val slot = choices[index].second
+                                launchDesktop(slot)
+                            }.setNegativeButton("取消", null).show()
                     }
-                } catch (e: Exception) {
-                    runOnUiThread { log.append("失败 · ${e.message}") }
-                } finally {
-                    runOnUiThread { zink.isEnabled = true; gpu.isEnabled = true; run.isEnabled = true }
-                }
-            }.start()
-        }
-        gpu.setOnClickListener { graphics(false) }
-        zink.setOnClickListener { graphics(true) }
-        run.setOnClickListener {
-            zink.isEnabled = false
-            run.isEnabled = false
-            gpu.isEnabled = false
-            preview.visibility = View.GONE
-            log.text = ""
-            Thread {
-                fun report(line: String) = runOnUiThread { log.append("$line\n") }
-                try {
-                    DebianProbe.run(applicationContext, ::report)
-                } catch (e: Exception) {
-                    report("失败 · ${e.message}")
-                } finally {
-                    runOnUiThread { zink.isEnabled = true; run.isEnabled = true; gpu.isEnabled = true }
-                }
-            }.start()
+                })
+            }
+            val preview = ImageView(this).apply {
+                visibility = View.GONE
+                adjustViewBounds = true
+                maxHeight = (200 * dp).toInt()
+            }
+            panel.addView(preview)
+            fun graphics(useZink: Boolean) {
+                zink.isEnabled = false
+                gpu.isEnabled = false
+                run.isEnabled = false
+                preview.visibility = View.GONE
+                log.text = ""
+                Thread {
+                    try {
+                        val report: (String) -> Unit = { line -> runOnUiThread { log.append("$line\n") } }
+                        val frame = if (useZink) ZinkProbe.run(applicationContext, report)
+                            else GpuProbe.run(applicationContext, report)
+                        runOnUiThread {
+                            preview.setImageBitmap(frame)
+                            preview.visibility = View.VISIBLE
+                            log.append(if (useZink) "Zink 验证通过" else "GPU 离屏绘制通过")
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread { log.append("失败 · ${e.message}") }
+                    } finally {
+                        runOnUiThread { zink.isEnabled = true; gpu.isEnabled = true; run.isEnabled = true }
+                    }
+                }.start()
+            }
+            gpu.setOnClickListener { graphics(false) }
+            zink.setOnClickListener { graphics(true) }
+            run.setOnClickListener {
+                zink.isEnabled = false
+                run.isEnabled = false
+                gpu.isEnabled = false
+                preview.visibility = View.GONE
+                log.text = ""
+                Thread {
+                    fun report(line: String) = runOnUiThread { log.append("$line\n") }
+                    try {
+                        DebianProbe.run(applicationContext, ::report)
+                    } catch (e: Exception) {
+                        report("失败 · ${e.message}")
+                    } finally {
+                        runOnUiThread { zink.isEnabled = true; run.isEnabled = true; gpu.isEnabled = true }
+                    }
+                }.start()
+            }
         }
         for (group in groups) for (i in 0 until group.childCount) {
             val item = group.getChildAt(i)
@@ -323,7 +339,7 @@ class MainActivity : Activity() {
             tabs.add(tab)
             nav.addView(tab, LinearLayout.LayoutParams(-1,-2).apply { marginEnd = pad; bottomMargin = dp(4) })
         }
-        nav.addView(caption("Celestia-Estoile   0.23", 13, 0xffcbbac9).apply {
+        nav.addView(caption("Celestia-Estoile   0.30", 13, 0xffcbbac9).apply {
             gravity = Gravity.BOTTOM
             setPadding(dp(14),0,0,dp(6))
         }, LinearLayout.LayoutParams(-1,0,1f))

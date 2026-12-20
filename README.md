@@ -1,8 +1,8 @@
 # Celestia-Estoile
 
-面向 Snapdragon 888 / Adreno 660 的横屏 Linux 桌面。Android 应用私有目录中运行 Debian Sid ARM64 固定快照、KDE Plasma 6.8.4 和 Wayland，无需 Android root 或 proot。当前调试版 0.28.0-preview。详见 [移植计划](Celestia-Estoile-Plan.md) 和 [M4 迁移与回退](M4-Plan.md#14-m4f-日用桌面)。
+面向 Snapdragon 888 / Adreno 660 的横屏 Linux 桌面。Android 应用私有目录中运行 Debian Sid ARM64 固定快照、KDE Plasma 6.8.4 和 Wayland，无需 Android root 或 proot。当前离线版 **0.30.0**。安装签名 APK 后在应用内选择配套 `.estoile` 镜像，详见 [安装和换机](INSTALL.md)。详见 [移植计划](Celestia-Estoile-Plan.md) 和 [M4 迁移与回退](M4-Plan.md#14-m4f-日用桌面)。
 
-已迁移设备选择 **celestia** 进入全屏桌面，选择 **root** 打开配置与调试。用手指双击左上角唤出工具条，点外侧收起，点「返回」并确认后结束桌面。切换应用后可通过应用图标或常驻通知恢复会话。详见 [M3.9 会话管理](SESSION.md) 与 [全屏与主题](FULLSCREEN.md)。在 Ghostty 中使用 celestia 和 Zsh。APK 不含完整桌面镜像，单独安装 APK 不会自动迁移或部署系统。参见[同型号设备分发方案](DISTRIBUTION.md)。
+安装后选择 **celestia** 进入全屏桌面，选择 **root** 打开配置与系统维护。用手指双击左上角唤出工具条，点外侧收起，点「返回」并确认后结束桌面。切换应用后可通过应用图标或常驻通知恢复会话。详见 [M3.9 会话管理](SESSION.md) 与 [全屏与主题](FULLSCREEN.md)。在 Ghostty 中使用 celestia 和 Zsh。APK 不含完整桌面镜像，单独安装 APK 不会自动迁移或部署系统。参见[同型号设备分发方案](DISTRIBUTION.md)。
 
 ```sh
 sudo apt update
@@ -31,7 +31,7 @@ sudo apt remove hello
 
 日用桌面预装 Fcitx5 和拼音。按 **Ctrl+空格** 切换中英文，输入 `nihao` 后按空格选中「你好」。在应用菜单中打开 Fcitx 5 配置可调整输入法和快捷键。已有的 Fcitx 配置会保留。Plasma Keyboard 仍由 KWin 管理。
 
-0.28.0 内测包已包含 Fcitx 5 拼音。手动部署旧 Sid 基线时，在完成 M4.1 快照配置、更新 APT 索引并退出桌面后，执行 `tools/m4-fcitx-stage.sh "$SERIAL" "$SLOT"` 预装输入法。调试 APK 单独安装不包含这些 Debian 包。详见 [M3.7 部署与验证](M4-Plan.md#m37-拼音预装)。
+0.30.0 离线系统已包含 Fcitx 5 拼音。手动部署旧 Sid 基线时，在完成 M4.1 快照配置、更新 APT 索引并退出桌面后，执行 `tools/m4-fcitx-stage.sh "$SERIAL" "$SLOT"` 预装输入法。调试 APK 单独安装不包含这些 Debian 包。详见 [M3.7 部署与验证](M4-Plan.md#m37-拼音预装)。
 
 在同一阶段执行 `tools/m4-preload.sh "$SERIAL" "$SLOT" flatpak`，部署 [Flatpak 用户级支持](FLATPAK.md) 和 Flathub。可按需安装 [WPS 365](FLATPAK.md#wps-365)，请预留至少 7 GiB 可用空间。仅运行可信的 ARM64 应用。NativeGuest 不提供标准 Flatpak 内核隔离，Flatseal 的权限开关不能作为安全边界。
 

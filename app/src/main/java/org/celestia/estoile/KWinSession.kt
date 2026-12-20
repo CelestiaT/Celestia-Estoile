@@ -60,7 +60,7 @@ internal class KWinSession(
         if (plasma) scale = width.toFloat() / WaylandBridge.logicalWidth()
     }
 
-    private val inputFile = File(File(root, "home/celestia/.config"), if (isolatedInput) "estoile-input-test.json" else "estoile-input.json")
+    private val inputFile = File(File(PlasmaProfile.home(root), ".config"), if (isolatedInput) "estoile-input-test.json" else "estoile-input.json")
     private var suppressTouch = false
     private var contacts = 0
 
@@ -349,7 +349,7 @@ internal class KWinSession(
                 if (!proc.waitFor(5, TimeUnit.SECONDS)) proc.destroyForcibly()
             }.onFailure { android.util.Log.w("Estoile", "Dolphin places unavailable", it) }
         }
-        if (plasma && !File(root, "home/celestia/.config/.estoile-panel-v39").exists()) {
+        if (plasma && !File(PlasmaProfile.home(root), ".config/.estoile-panel-v39").exists()) {
             val script = context.assets.open("desktop-theme.py").bufferedReader().use { it.readText() }
             val update = launch("python3", "-I", "-c", script, report = "desktop-theme")
             if (!update.waitFor(5, TimeUnit.SECONDS)) update.destroyForcibly().waitFor()
@@ -366,7 +366,7 @@ internal class KWinSession(
             // Keep the dpkg-owned session.conf intact. Create the service
             // directory before dbus-daemon installs its inotify watch.
             val services = "/home/celestia/.local/share/flatpak/exports/share/dbus-1/services"
-            File(root, services).mkdirs()
+            File(PlasmaProfile.home(root), services.removePrefix("/home/celestia/")).mkdirs()
             val template = File(root, "etc/estoile-session.conf").readText()
             File(run, "flatpak-session.conf").writeText(template.replace(
                 "</busconfig>", "  <servicedir>$services</servicedir>\n</busconfig>"))
@@ -423,7 +423,7 @@ internal class KWinSession(
 
     private fun startFcitx() {
         runCatching {
-            val profile = File(root, "home/celestia/.config/fcitx5/profile")
+            val profile = File(PlasmaProfile.home(root), ".config/fcitx5/profile")
             if (!profile.exists() && File(root, "usr/share/fcitx5/inputmethod/pinyin.conf").isFile) {
                 profile.parentFile!!.mkdirs()
                 val temp = File.createTempFile("initial", ".tmp", profile.parentFile)
