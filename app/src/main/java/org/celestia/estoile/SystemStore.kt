@@ -14,11 +14,11 @@ import java.util.concurrent.TimeUnit
 
 /** Release images are allowlisted by the signed APK. Never feed unverified bytes to tar. */
 internal object SystemStore {
-    const val NAME = "Estoile-Sid-20261218-arm64.estoile"
+    const val NAME = "Estoile-Sid-20261218-r2-arm64.estoile"
     const val MODEL = "DBY2-W00"
     const val FINGERPRINT = "HUAWEI/DBY2-W00/HWDBY2:12/HUAWEIDBY2-W00/104.2.0.252C00:user/release-keys"
-    const val BYTES = 1390544828L
-    const val DIGEST = "5a7860f5054f2f936f148a1ef2bc68477ee31051f437666368876ddbe4d294bc"
+    const val BYTES = 1388551196L
+    const val DIGEST = "3ef02c87217eb985df0b836cede8d7c365649cb0f952cbb0d5e60c1ece478ea6"
     const val SPACE = 7L shl 30
     val compatible get() = Build.FINGERPRINT == FINGERPRINT && "arm64-v8a" in Build.SUPPORTED_ABIS
     private val name = Regex("desktop[.][0-9a-f]{8}")

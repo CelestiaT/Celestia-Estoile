@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Firefox ESR (XWayland)
+Comment=Quit Firefox before switching between Wayland and XWayland
+Comment[zh_CN]=切换显示协议前请先完全退出 Firefox
+Icon=firefox-esr
+TryExec=/usr/lib/firefox-esr/firefox-esr
+Exec=/usr/bin/env GDK_BACKEND=x11 MOZ_ENABLE_WAYLAND=0 MOZ_X11_EGL=1 MOZ_USE_XINPUT2=1 /usr/lib/firefox-esr/firefox-esr %u
+Terminal=false
+Categories=Network;WebBrowser;
+StartupWMClass=firefox-esr

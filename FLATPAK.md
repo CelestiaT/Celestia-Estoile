@@ -86,3 +86,13 @@ flatpak run cn.wps.wps_365
 回归可在独立槽中将 tests/wps-ifaces.c 用 guest-gcc 编译到 /pkgtest/wps-ifaces，并把 APK 内 assets/estoile-wps-net.so 放到 /pkgtest，再运行 tests/wps-session.sh。主机 tests/wps-net.sh 模拟成功、权限拒绝和内存不足。真机验收需从 Plasma 菜单打开 WPS，加载 LibreOffice 生成的 DOCX，编辑、保存、检查 ZIP 内 word/document.xml，然后退出并重新打开。本次在测试副本中完成菜单启动、协议页、编辑和保存。重启应用后从最近文档打开、继续编辑并保存，解压检查和独立 LibreOffice 读回都包含 xyz123。ADB 快速批量输入 EstoileRoundTrip 曾得到 EstoileRodddTrip，逐键输入正确。未验证实体键盘、中文、云服务、复杂排版和其他 Office 格式。
 
 0.26.2-dev 日用槽实测自动下载、安装标记、ARM64 引用及提交号核对通过。Plasma 菜单可搜索 WPS Office、表格、演示和 PDF。日用 HOME 独立打开首次许可页，没有复制测试副本的许可状态。
+
+## 0.30.0 现场记录 · WPS 365 安装时监听服务不可用（待修复）
+
+2026-12-20，DBY2-W00，Flathub aarch64/stable 提交 a99622b9。Ghostty 中普通安装和指定 --user 均在下载完成后报 `apply_extra script failed, exit status 256`。用 `flatpak install -v --user --no-related flathub cn.wps.wps_365` 复现，内部错误为 `bwrap: Estoile is not answering ([Errno 111] Connection refused)`。Android 进程仍在，但 /proc/net/unix 无 @org.celestia.estoile.bwrap，线程列表也没有 flatpak-listene。XDG_DATA_DIRS 提示与本次失败无关。仅检查 flatpak remotes 和 APT 无法发现此问题。
+
+临时处理为保存工作、结束 Plasma 并重新进入。此次同一 Android 进程内监听恢复，重试后 bsdtar 解包成功，WPS 显示许可窗口。无需卸载系统。重试可能再次下载约 800 MB。
+
+监听为何消失尚未证实。对照 DroidDeck effe93d04 的 App.kt、BwrapSpawner.kt 和会话入口，上游进程级监听，Estoile 由 KWinSession.prepareFlatpak 创建并在 stopChildren 关闭。后续先记录初始化异常、accept 退出、关闭时序及地址占用，连续重进桌面复现。候选方案为进程级监听与当前会话映射分离、异常退出后重建、启动前探活。保留同 UID 校验，关闭会话时清理旧连接，切槽后禁止复用旧 root 和绑定。回归需覆盖冷启动、重复退出重进、后台恢复、换槽、真实 apply_extra 及菜单启动。
+
+0.30.2 暂缓改动，等待同型号全新安装复测。代码复核发现 prepareFlatpak 的初始化异常仅记录日志，桌面仍会继续启动。accept 抛出 IOException 后监听线程会退出，正常关闭也会走到此处。若仅发生 accept 异常，仍被引用的服务器套接字可能存在。现场连套接字都消失了，优先排查未成功绑定和生命周期内提前关闭。目前不能确认出现频率或唯一原因。

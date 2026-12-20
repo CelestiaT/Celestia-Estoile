@@ -1,0 +1,44 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Estoile Firefox scroll test</title>
+<style>
+body{font:18px sans-serif;background:#eff2f8;margin:0}
+article{background:white;border-radius:12px;margin:16px;padding:20px;box-shadow:0 3px 6px #0002}
+output{position:fixed;top:0;background:#102840;color:white;font:24px monospace;padding:12px;white-space:pre}
+</style>
+<output>Preparing…</output>
+<script>
+const out=document.querySelector("output");
+for(let i=0;i<320;i++){
+ const row=document.createElement("article");
+ row.innerHTML="<b>"+i+" · Celestia-Estoile</b><p>"+"Firefox ESR · KDE Plasma · 测试滚动与重绘。 ".repeat(8)+"</p>";
+ document.body.append(row);
+}
+async function run(){
+ const lines=[innerWidth+" x "+innerHeight+" @"+devicePixelRatio];
+ for(let round=0;round<3;round++){
+  const samples=[];
+  let start,prev;
+  await new Promise(done=>requestAnimationFrame(function tick(t){
+    if(start===undefined)start=t;
+    if(prev!==undefined && t-start>500)samples.push(t-prev);
+    prev=t;
+    scrollTo(0,(t-start)*2);
+    if(t-start<4500)requestAnimationFrame(tick);else done();
+  }));
+  samples.sort((a,b)=>a-b);
+  lines.push("rAF "+(samples.length*1000/samples.reduce((a,b)=>a+b,0)).toFixed(1)+"/s  p95 "+Math.round(samples[Math.floor(samples.length*.95)])+" ms  >33ms "+samples.filter(x=>x>33.4).length);
+  out.textContent=lines.join("\n");
+ }
+}
+setTimeout(run,2500);
+</script>
+<script>
+let last=0,delays=[];
+addEventListener("resize",()=>{
+ const t=performance.now();
+ if(t-last>800)delays=[];else delays.push(t-last);
+ last=t;
+ out.textContent=innerWidth+" x "+innerHeight+" | "+delays.length+" intervals / "+Math.round(delays.reduce((a,b)=>a+b,0))+" ms";
+});
+</script>

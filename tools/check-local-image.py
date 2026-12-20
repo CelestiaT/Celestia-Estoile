@@ -70,6 +70,7 @@ def main():
             raise ValueError("Image differs from signed APK source pins")
     pins = {path: sha for sha,path in (l.split("  ",1) for l in
             Path("app/src/main/assets/sid-boot.sha256").read_text().splitlines())}
+    pins["usr/local/share/estoile/zshrc"] = hashlib.sha256(Path("desktop/estoile.zshrc").read_bytes()).hexdigest()
     print("Regular files, links, unpacked bytes:",audit(args.archive,pins))
 
 

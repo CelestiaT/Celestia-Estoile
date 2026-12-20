@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 sdk=${ANDROID_HOME:-$HOME/.local/share/android/sdk}
 signer=$sdk/build-tools/36.0.0/apksigner
 key=${ESTOILE_KEYSTORE:-$HOME/keystores/celestiat.jks}
-out=build/m5/Celestia-Estoile-0.30.1.apk
+out=build/m5/Celestia-Estoile-0.30.2.apk
 mkdir -p build/m5
 "$signer" sign --ks "$key" --ks-key-alias "${ESTOILE_ALIAS:-CelestiaT}" --out "$out" app/build/outputs/apk/release/app-release-unsigned.apk
 "$signer" verify --verbose --print-certs "$out"

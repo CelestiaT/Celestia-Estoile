@@ -131,6 +131,19 @@ internal object PlasmaProfile {
             logo.readBytes().sha256() ==
                 "4e388c8560189db35e3d3fc16e2f8429279e041180997f79061b7631dbd13d16"
         if (!logo.exists() || oldLogo) asset("estoile-fastfetch.txt", logo)
+        // Debian's browser/defaults/syspref points at /etc/firefox-esr.
+        // Supply a default only. Never touch individual profiles or lock a preference.
+        val firefoxDefaults = File(root, "etc/firefox-esr/estoile-firefox.js")
+        if (packaged && firefoxDefaults.parentFile!!.isDirectory && !firefoxDefaults.exists()) {
+            runCatching { asset(firefoxDefaults.name, firefoxDefaults) }
+                .onFailure { android.util.Log.w("Estoile", "Using stock Firefox frame", it) }
+        }
+        // Separate menu entry. Keep URL handlers and the pinned Wayland launcher intact.
+        val browser = File(home, ".local/share/applications/estoile-firefox-x11.desktop")
+        if (packaged && !browser.exists() && File(root, "usr/lib/firefox-esr/firefox-esr").canExecute()) {
+            runCatching { asset(browser.name, browser) }
+                .onFailure { android.util.Log.w("Estoile", "Skipping alternate Firefox launcher", it) }
+        }
         // KService and D-Bus must select the same Linux 5.4-compatible build.
         if (File(root, "usr/local/bin/ghostty").canExecute()) {
             val folder = File(home, ".config/ghostty")

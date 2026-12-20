@@ -469,3 +469,8 @@ sudo apt-get --no-install-recommends --no-remove install fcitx5 fcitx5-pinyin fc
 KWinSession 检测到受管桌面装有 fcitx5 时，仅为缺少 profile 的用户写入美式键盘与拼音组合。KWin 仍启动 plasma-keyboard，Fcitx5 以前台进程运行，禁用 waylandim 避免争用 KWin 的输入法接口。应用及会话总线激活的程序通过 QT_IM_MODULE 和 GTK_IM_MODULE 加载 fcitx。没有引入 Rime 或 Android 输入法桥接。
 
 DBY2-W00 上的 0.21.0-dev 安装 29 个包，新增约 88.6 MB，未升级或移除已有包。ADB 维护脚本缺少会话 DNS 配置，在线刷新失败，使用已验证的现有快照索引与主机缓存安装。apt check 和 dpkg --audit 通过。两次进入日用桌面，在 Qt Quick TextInput 通过合成按键 Ctrl+空格、nihao、空格、Ctrl+空格、a 得到「你好a」，第二次在息屏后唤醒完成。未验证实体键盘、软键盘和 GTK 应用的用户体验。
+
+### 2026-12-20 · 0.30.0 B.O.W 键盘与输入状态回归
+
+- 外接键盘 Ctrl+→ 在 Ghostty 中通过 `stty -echo -icanon; timeout 90 od -An -tx1 -N6; stty sane` 实测为 `1b 5b 31 3b 35 43`。原默认 Zsh 缺少此绑定，行内出现 `;5C`。按用户 omz-core.zsh 恢复 emacs 键位表的 forward-word / backward-word，保留 zsh-autosuggestions 对 forward-word 的包装。验证时先执行 `echo estoile-arrow-check completed`，再输入 `echo estoile-arr`，连续按 Ctrl+→，应逐词接受灰色建议。B.O.W 实测通过。已有 HOME 的 .zshrc 不会随镜像替换。
+- 新窗口无法输入中文时先查 `fcitx5-remote -n` 和当前输入框状态。进程仍在时，ShareInputState=No 会让新窗口独立选择英文。此台设备的个人设置是在 ~/.config/fcitx5/config 的 [Behavior] 下使用 ShareInputState=All 与 ActiveByDefault=True，默认左 Shift 切换。用 `fcitx5-remote -r` 重载并用 `fcitx5-remote -o` 激活当前会话。在 Ghostty 切换，返回 KWrite 输入，实测得到「你好abc中文」。此项不改变其他设备偏好。Ctrl+空格未单独定位，不能通过 Ctrl+→ 的测试推断所有组合键均可用。

@@ -75,3 +75,19 @@ DBY2-W00，Plasma 6.8.4。对照上表 DroidDeck effe93d04 的 droiddeck-session
 - 在现有 Sid 桌面内以 celestia 身份执行仓库的 `bash tools/install-krita6.sh`，从菜单打开 **Krita 6 (GPU)**。安装器校验 Debian ARM64 的 Krita、krita-data、Qt 6 QuaZip，仅解包到用户目录，不修改 APT。可传入包含三个原名 deb 的离线目录。依赖当前镜像已有的库，镜像站可能清理旧包。配置、笔刷和缓存分别放在 ~/.config、~/.local/share、~/.cache 的 estoile-krita6 目录下。首次启动需等待资源库建立。回退直接打开原 Krita。
 - 调试版先保存并退出桌面。运行 `adb shell am instrument -w -e mode six org.celestia.estoile/.KritaPinchTest`，通过 gio launch 执行用户菜单文件，核对渲染器，模拟双指缩放并在中途旋转，松手 300 ms 后开始截图。换用 `-e mode large` 对照原 Krita。不带参数保留原 640 × 640 回归。脚本会退出测试桌面。截图只检查画布响应，不代表持续帧率。
 - 同尺寸、同一触摸脚本下，5.3.5 软件画布的截图宽度为 2188 → 2192 → 2212，未通过收缩断言。6.0.5 GPU 两轮分别为 1368 → 776 → 1400 和 1368 → 772 → 1400。窗口初始大小不同，不能据此推算加速倍数。
+
+## 0.30.2 · Firefox ESR 标题栏与滚动
+
+2026-12-20，DBY2-W00，2100 × 1380，100%。复查 DroidDeck effe93d04 的 desktop-kde/seeds.txt、组件 runtime.sh、SessionFiles.kt、droiddeck-session、droiddeck-desktop、firefox-droiddeck.js 和 test_desktop_firefox_software.py。启动环境经会话传给桌面和 D-Bus，默认偏好随资产部署，特定 PowerVR 路径才显式关闭加速。上游还减少内容进程、改变隔离和界面缩放。本次只采用发行版默认偏好的部署方式。保留现有安全设置、用户缩放和默认 Wayland 关联。NativeGuest 的文件所有权兼容、KWin 的 Zink 和外层提交同步保持不变。
+
+原 Firefox 自绘标题栏在 XWayland 截图里三个按钮仅剩底色。GTK 主题、图标加载及绘制中具体哪一步失败尚未定位。Debian 的 browser/defaults/syspref 指向 /etc/firefox-esr。PlasmaProfile 首次写入独立的 estoile-firefox.js，browser.tabs.inTitlebar=0 让 KWin 接管装饰与拖边。个人偏好优先。菜单额外提供 XWayland 入口，仅该进程设置 GDK_BACKEND、MOZ_ENABLE_WAYLAND、MOZ_X11_EGL 和 MOZ_USE_XINPUT2。切换前彻底退出 Firefox。两个入口共享个人配置。强制开启 WebRender 和图层加速的 Zink 组合在 Wayland 和 X11 都观察到持续透明，未采用。
+
+在独立临时目录运行 firefox-esr -no-remote -profile，打开 tests/firefox-scroll.html。对照组使用发行版标题栏默认值，实验组在临时 user.js 添加 user_pref("browser.tabs.inTitlebar", 0);。X11 组使用新增桌面入口同样的环境。每轮 4.5 秒，去掉前 0.5 秒。页面停止后按 0.23.2 的 adb 命令拖右边缘。可在另一轮用 dumpsys SurfaceFlinger --latency 读取当前 WaylandActivity 的 BLAST Surface，取第二列相邻有效时间差。计数是网页事件或回调，不能等同于最终显示帧率。
+
+| 1280 × 955 网页视口 | 三轮动画回调/秒（一组） | 拖边期间 resize 间隔数 / 时间 |
+| --- | --- | --- |
+| Wayland 原标题栏 | 45.2、35.1、31.4 | 14 / 1816 ms |
+| Wayland KWin 标题栏 | 35.4、42.8、46.1 | 46 / 1792 ms，重复 48 / 1758 ms |
+| XWayland KWin 标题栏 | 59.2、59.4、59.4 | 27 / 1726 ms |
+
+其他默认组曾达到 48.7、53.3、58.6 次/秒。上述三组各一次 Android Surface 短采样分别约 49、50、52 次提交/秒，均有约 33 ms 的 P95 间隔，包含整个桌面。拖边响应改善较明确，尚不能断言所有网页更流畅。优先保留 Wayland，XWayland 供重滚动用户实测。签名 APK 覆盖安装后从日用底栏打开 Firefox，三个按钮可见，窗口右缘从约 2380 拖至 2630 再拖回，最大化和还原均正常。未操作个人网页或改写个人偏好。

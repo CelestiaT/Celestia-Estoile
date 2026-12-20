@@ -12,6 +12,9 @@ bindkey -e
 bindkey '^[[3~' delete-char
 bindkey '^[[H' beginning-of-line
 bindkey '^[[F' end-of-line
+# Ghostty's Ctrl+arrows. zsh-autosuggestions wraps forward-word for partial acceptance.
+bindkey -M emacs '^[[1;5C' forward-word
+bindkey -M emacs '^[[1;5D' backward-word
 autoload -Uz compinit vcs_info add-zsh-hook
 # Guest files have the Android app UID. Ignore untrusted completion directories.
 compinit -i
