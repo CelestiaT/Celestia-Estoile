@@ -29,6 +29,7 @@ internal class KWinSession(
         else -> File(context.cacheDir, "kwroot")
     }
     private val height = if (plasma) PlasmaProfile.height(context, width) else width * 5 / 8
+    private var audio: DesktopAudio? = null
     private var flatpak: FlatpakSpawner? = null
     private var x11: X11Session? = null
     private val fcitx = plasma && PlasmaProfile.managed(root) && File(root, "usr/bin/fcitx5").canExecute()
@@ -264,6 +265,7 @@ internal class KWinSession(
             // The bus must also give activated services the inner display.
             put("WAYLAND_DISPLAY", if (name == "kwin_wayland") "wayland-0" else "wayland-1")
             if (plasma) {
+                if (audio != null) put("PULSE_SERVER", "unix:/run/estoile/pulse/native")
                 put("KDE_DEBUG", "1")
                 put("MOZ_ENABLE_WAYLAND", "1")
                 put("LD_LIBRARY_PATH", (overlay?.let { "$it:" } ?: "") +
@@ -339,6 +341,11 @@ internal class KWinSession(
         if (plasma && PlasmaProfile.managed(root) && File(root, "usr/bin/Xwayland").canExecute()) {
             x11 = runCatching { X11Session(context, root) }
                 .onFailure { android.util.Log.w("Estoile", "X11 unavailable", it) }.getOrNull()
+        }
+        if (plasma && PlasmaProfile.managed(root)) {
+            runCatching { DesktopAudio(context, run, logs).also { it.start() } }
+                .onSuccess { audio = it }
+                .onFailure { android.util.Log.e("EstoileAudio", "Audio unavailable", it) }
         }
         runCatching { prepareFlatpak() }.onFailure { android.util.Log.e("Estoile", "Flatpak unavailable", it) }
         if (plasma && PlasmaProfile.managed(root) && root.name == DesktopSlots.daily(context)) {
@@ -510,6 +517,8 @@ internal class KWinSession(
     }
 
     private fun stopChildren() {
+        audio?.close()
+        audio = null
         flatpak?.close()
         flatpak = null
         writer?.interrupt()

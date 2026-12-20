@@ -9,8 +9,8 @@ android {
         applicationId = "org.celestia.estoile"
         minSdk = 28
         targetSdk = 36
-        versionCode = 42
-        versionName = "0.30.0"
+        versionCode = 43
+        versionName = "0.30.1"
         ndk { abiFilters += "arm64-v8a" }
     }
     packaging.jniLibs {
@@ -31,6 +31,7 @@ android {
         assets.directories.add("build/wayland/assets")
         jniLibs.directories.add("build/wayland/jniLibs")
         jniLibs.directories.add("build/runtime/jniLibs")
+        jniLibs.directories.add("build/audio/jniLibs")
     }
 }
 
@@ -41,7 +42,19 @@ val prepareRuntime by tasks.registering(Exec::class) {
     outputs.dir(layout.buildDirectory.dir("runtime"))
     commandLine("bash", "tools/runtime.sh")
 }
-tasks.named("preBuild") { dependsOn(prepareRuntime) }
+val prepareAudio by tasks.registering(Exec::class) {
+    dependsOn(prepareRuntime)
+    workingDir(rootDir)
+    inputs.files(rootProject.file("tools/audio.sh"), rootProject.file("build/audio/pa.tar.gz"),
+        rootProject.fileTree("DroidDeck/tools/aaudio-sink"), rootProject.fileTree("DroidDeck/tools/directaudio/sink"),
+        rootProject.file("DroidDeck/app/src/main/assets/pulseaudio.tzst"),
+        rootProject.fileTree("DroidDeck/app/src/main/jniLibs/arm64-v8a") { include("libpulse*.so", "libltdl.so", "libsndfile.so") })
+    inputs.property("ndk", System.getenv("NDK") ?: "")
+    if (System.getenv("NDK").isNullOrEmpty()) inputs.file(rootProject.file("build/audio/reference.apk"))
+    outputs.dir(layout.buildDirectory.dir("audio"))
+    commandLine("bash", "tools/audio.sh")
+}
+tasks.named("preBuild") { dependsOn(prepareAudio) }
 
 val releaseRuntime by tasks.registering(Sync::class) {
     dependsOn(prepareRuntime)

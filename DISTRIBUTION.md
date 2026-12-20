@@ -1,4 +1,4 @@
-# M5 · Celestia-Estoile 0.30.0 本地分发
+# M5 · Celestia-Estoile 0.30.1 本地分发
 
 [平板安装和换机](INSTALL.md) · [旧版 ADB 内测记录](DISTRIBUTION-preview.md)
 
@@ -31,7 +31,7 @@ HOME 备份使用 gzip 流、带类型的相对路径记录和尾部 SHA-256。�
 
 ## 本机构建
 
-需要已准备的 Android SDK、Gradle、交叉编译和 M4 构建输入。可用 0.28 内测包中 desktop.tar.gz 和 installed-project 作为本次输入。重新生成时请参阅 [完整树构建](DISTRIBUTION-preview.md#构建和验收) 中的 m4-image.sh。仅使用已审计、无复用文件的完整 delta.tar.gz 和同批 installed-project。新归档的长度和摘要如有变化，重新审计，更新 SystemStore 对应常量并重新构建签名。启动组件变动时同步审核 sid-boot.sha256 和回退兼容性。
+请先准备 [DroidDeck 与音频模块构建输入](AUDIO.md#构建输入)。需要已准备的 Android SDK、Gradle、交叉编译和 M4 构建输入。可用 0.28 内测包中 desktop.tar.gz 和 installed-project 作为本次输入。重新生成时请参阅 [完整树构建](DISTRIBUTION-preview.md#构建和验收) 中的 m4-image.sh。仅使用已审计、无复用文件的完整 delta.tar.gz 和同批 installed-project。新归档的长度和摘要如有变化，重新审计，更新 SystemStore 对应常量并重新构建签名。启动组件变动时同步审核 sid-boot.sha256 和回退兼容性。
 
 ```sh
 python3 tests/local-image.py
@@ -42,7 +42,7 @@ tools/sign-local.sh
 tools/pack-local.sh "$IMAGE/delta.tar.gz" "$IMAGE/installed-project"
 ```
 
-输出目录为 `build/distribution/Celestia-Estoile-0.30.0/`。不要把密钥库、密钥备份、口令、个人备份或测试设备目录加入版本库。更换签名会影响覆盖更新。公开发布二进制前还需核对各项授权、对应源码和通知。
+输出目录为 `build/distribution/Celestia-Estoile-0.30.1/`。不要把密钥库、密钥备份、口令、个人备份或测试设备目录加入版本库。更换签名会影响覆盖更新。公开发布二进制前还需核对各项授权、对应源码和通知。
 
 ## 2026-12-20 验收
 
