@@ -10,6 +10,26 @@ expected = {name: version for name, _, _, version in
             (row.split() for row in Path("desktop/m4-system.lock").read_text().splitlines())}
 expected.update({"estoile-" + name: "0.17.0+m4.1" for name in ("plasma", "runtime", "tools")})
 expected["ghostty"] = "1.4.0-0~ppa2"
+if sys.argv[2:] == ["--image"]:
+    # Additional locked Debian packages, including the in-place Krita upgrade.
+    import lzma
+    expected["estoile-apt"] = "0.18.0+m4.6"
+    extra = {}
+    for group in ("konsole", "flatpak", "fcitx", "krita6"):
+        for line in Path(f"desktop/m4-{group}.lock").read_text().splitlines():
+            name, digest, path = line.split()
+            extra[digest] = name, path
+    for suite in ("experimental", "sid"):
+        with lzma.open(f"build/k68/{suite}.xz", "rt") as stream:
+            for record in stream.read().split("\n\n"):
+                digest = record.partition("\nSHA256: ")[2].split("\n", 1)[0]
+                if digest in extra:
+                    name, path = extra.pop(digest)
+                    if not record.startswith(f"Package: {name}\n") or f"\nFilename: {path}\n" not in record:
+                        raise ValueError(name)
+                    expected[name] = record.split("\nVersion: ")[1].split("\n")[0]
+    if extra:
+        raise ValueError(extra)
 installed = {}
 for record in (db / "status").read_text().strip().split("\n\n"):
     fields = dict(line.split(": ", 1) for line in record.splitlines()

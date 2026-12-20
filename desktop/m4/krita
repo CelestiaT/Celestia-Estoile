@@ -1,0 +1,11 @@
+#!/bin/bash
+set -eu
+export XDG_CONFIG_HOME=$HOME/.config/estoile-krita6
+export XDG_DATA_HOME=$HOME/.local/share/estoile-krita6
+export XDG_CACHE_HOME=$HOME/.cache/estoile-krita6
+mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
+export QT_QPA_PLATFORM=xcb
+export VK_DRIVER_FILES=/usr/lib/turnip.json VK_ICD_FILENAMES=/usr/lib/turnip.json
+export MESA_LOADER_DRIVER_OVERRIDE=zink GALLIUM_DRIVER=zink LIBGL_KOPPER_DRI2=true
+export MESA_VK_WSI_DEBUG=sw LIBGL_KOPPER_DISABLE=true
+exec /usr/bin/krita "$@"

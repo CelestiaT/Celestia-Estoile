@@ -192,7 +192,7 @@ internal object PlasmaProfile {
         }
         // Krita 5.3.5 aborts when probing an unavailable Qt 5 GL context.
         // This setting is local to the paint canvas, leaving KWin on Zink.
-        if (File(root, "usr/bin/krita").canExecute()) {
+        if (File(root, "usr/bin/krita").canExecute() && !File(root, "usr/local/bin/krita").canExecute()) {
             initial("kritadisplayrc", "[General]\nOpenGLRenderer=none\n")
             initial("kritarc", "useOpenGL=false\n")
         }

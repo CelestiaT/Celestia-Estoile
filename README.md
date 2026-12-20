@@ -1,6 +1,6 @@
 # Celestia-Estoile
 
-面向 Snapdragon 888 / Adreno 660 的横屏 Linux 桌面。Android 应用私有目录中运行 Debian Sid ARM64 固定快照、KDE Plasma 6.8.4 和 Wayland，无需 Android root 或 proot。当前调试版 0.27.1-dev。详见 [移植计划](Celestia-Estoile-Plan.md) 和 [M4 迁移与回退](M4-Plan.md#14-m4f-日用桌面)。
+面向 Snapdragon 888 / Adreno 660 的横屏 Linux 桌面。Android 应用私有目录中运行 Debian Sid ARM64 固定快照、KDE Plasma 6.8.4 和 Wayland，无需 Android root 或 proot。当前调试版 0.28.0-preview。详见 [移植计划](Celestia-Estoile-Plan.md) 和 [M4 迁移与回退](M4-Plan.md#14-m4f-日用桌面)。
 
 已迁移设备选择 **celestia** 进入全屏桌面，选择 **root** 打开配置与调试。用手指双击左上角唤出工具条，点外侧收起，点「返回」并确认后结束桌面。切换应用后可通过应用图标或常驻通知恢复会话。详见 [M3.9 会话管理](SESSION.md) 与 [全屏与主题](FULLSCREEN.md)。在 Ghostty 中使用 celestia 和 Zsh。APK 不含完整桌面镜像，单独安装 APK 不会自动迁移或部署系统。参见[同型号设备分发方案](DISTRIBUTION.md)。
 
@@ -31,7 +31,7 @@ sudo apt remove hello
 
 日用桌面预装 Fcitx5 和拼音。按 **Ctrl+空格** 切换中英文，输入 `nihao` 后按空格选中「你好」。在应用菜单中打开 Fcitx 5 配置可调整输入法和快捷键。已有的 Fcitx 配置会保留。Plasma Keyboard 仍由 KWin 管理。
 
-部署新 Sid 桌面时，在完成 M4.1 快照配置、更新 APT 索引并退出桌面后，执行 `tools/m4-fcitx-stage.sh "$SERIAL" "$SLOT"` 预装输入法。调试 APK 单独安装不包含这些 Debian 包。详见 [M3.7 部署与验证](M4-Plan.md#m37-拼音预装)。
+0.28.0 内测包已包含 Fcitx 5 拼音。手动部署旧 Sid 基线时，在完成 M4.1 快照配置、更新 APT 索引并退出桌面后，执行 `tools/m4-fcitx-stage.sh "$SERIAL" "$SLOT"` 预装输入法。调试 APK 单独安装不包含这些 Debian 包。详见 [M3.7 部署与验证](M4-Plan.md#m37-拼音预装)。
 
 在同一阶段执行 `tools/m4-preload.sh "$SERIAL" "$SLOT" flatpak`，部署 [Flatpak 用户级支持](FLATPAK.md) 和 Flathub。可按需安装 [WPS 365](FLATPAK.md#wps-365)，请预留至少 7 GiB 可用空间。仅运行可信的 ARM64 应用。NativeGuest 不提供标准 Flatpak 内核隔离，Flatseal 的权限开关不能作为安全边界。
 
@@ -354,7 +354,7 @@ tools/install-apps68.sh "$SERIAL"
 ```
 
 - `desktop/plasma68.lock` 的 797 个底包保持不变。`desktop/apps68.lock` 增加 284 个从签名索引选出的包。安装脚本在宿主校验并解包，然后在桌面目录更新动态库、MIME、GSettings 和证书缓存。仍然不能用 APT 管理这个混合快照。
-- 默认用 Dolphin 打开目录，KWrite 打开文本和常见代码，Gwenview 打开常见图片，Krita 5.3.5 打开 KRA，Firefox ESR 打开 HTML 和网页。已有 mimeapps.list 保留。Krita 使用 Qt 5 Wayland 软件画布，启用 OpenGL 可能在打开图片时触发断言。KWin 仍使用 Zink 和 Turnip。
+- 默认用 Dolphin 打开目录，KWrite 打开文本和常见代码，Gwenview 打开常见图片，新版镜像使用 Krita 6.0.5 打开 KRA，Firefox ESR 打开 HTML 和网页。已有 mimeapps.list 保留。Krita 6 使用 Qt 6、XWayland 和 Zink 加速画布。旧槽的 Krita 5 仍用软件画布。KWin 仍使用 Zink 和 Turnip。
 - Ghostty 1.4.0 继续使用本项目的 Linux 5.4 兼容构建。终端工具有 curl、wget、git、btop、tree、ncdu、zoxide、fzf、Yazi、ya 和 fastfetch。Yazi 使用 [官方 ARM64 GNU 发行包](https://github.com/sxyazi/yazi/releases/tag/v26.9.1)。安装脚本固定 Ghostty 和 Yazi 下载摘要。
 - 额外预装 Neovim（`nvim`）、FFmpeg（含 `ffprobe`）、mpv、ripgrep（`rg`）、jq 和 fd-find（`fdfind`）。KWrite 保留为默认编辑器。运行 `tests/apps68.sh "$SERIAL"` 检查 btop 交互、编辑器写入、搜索和视频编解码。测试只在临时目录写入样例，mpv 的自动化检查使用空输出。平板另行验证了 `gpu-next` 显示无声视频。
 - Android 限制了全局 CPU 和网络统计。`/usr/local/bin/btop` 由 Debian btop 1.4.8 源码和 `desktop/btop-android.patch` 编译，显示内存和可见进程。进程 CPU 占比按运行时间和 CPU 核数估算。`/usr/bin/btop` 使用同一适配版。旧配置中的 CPU 和网络面板会在运行时被过滤。选择进程时也跳过单独的 CPU 重绘，避免读取受限的 `/proc/stat`。

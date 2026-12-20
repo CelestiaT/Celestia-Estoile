@@ -15,7 +15,9 @@ import java.io.File
 class KritaPinchTest : Instrumentation() {
     private var six = false
     private var large = false
+    private var slot: String? = null
     override fun onCreate(arguments: Bundle?) {
+        slot = arguments?.getString("slot")
         val mode = arguments?.getString("mode")
         six = mode == "six"
         large = six || mode == "large"
@@ -26,9 +28,12 @@ class KritaPinchTest : Instrumentation() {
     override fun onStart() {
         val ctx = targetContext
         val result = Bundle()
-        val root = PlasmaProfile.root(ctx, DesktopSlots.daily(ctx))
+        val root = PlasmaProfile.root(ctx, slot ?: DesktopSlots.daily(ctx))
+        val bundled = File(root, "usr/local/bin/krita").canExecute()
+        if (bundled) six = true
         val file = File.createTempFile("pinch-", ".png", File(root, "tmp"))
         val activity = startActivitySync(Intent(ctx, WaylandActivity::class.java)
+            .apply { slot?.let { putExtra(DesktopSlots.EXTRA, it) } }
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("kwin", true).putExtra("plasma", true)) as WaylandActivity
         fun bounds(): android.graphics.Rect {
             val raw = uiAutomation.takeScreenshot()
@@ -56,7 +61,8 @@ class KritaPinchTest : Instrumentation() {
             SystemClock.sleep(13000)
             activity.onDesktop {
                 if (six) it.launch("gio", "launch",
-                    "/home/celestia/.local/share/applications/org.celestia.Krita6.desktop",
+                    if (bundled) "/usr/local/share/applications/org.kde.krita.desktop"
+                    else "/home/celestia/.local/share/applications/org.celestia.Krita6.desktop",
                     "/tmp/${file.name}", report = "pinch6")
                 else it.launch("krita", "/tmp/${file.name}", report = "pinch")
             }
