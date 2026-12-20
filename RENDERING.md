@@ -65,3 +65,13 @@ DBY2-W00，2100 × 1380，100%。日用 Plasma 会话内用 session-candidate �
 | 再启用 gfx.webrender.all 和 layers.acceleration.force-enabled | 窗口持续透明 | 未确认 | 无法测试 |
 
 调试启动出现 D-Bus 连接警告。测试没有使用日常 Firefox 配置，未对各环节做耗时归因。拖动改变尺寸时客户端反复布局、绘制和提交新缓冲，KWin 还需重新合成。软件绘制可能是瓶颈之一。未把实验覆盖写入日用环境。
+
+## Krita 大画布缩放与可选 Qt 6 版
+
+DBY2-W00，Plasma 6.8.4。对照上表 DroidDeck effe93d04 的 droiddeck-session、droiddeck-desktop、KWin 补丁和显示路径。DroidDeck 为桌面导出 Zink 和 Kopper，Qt 优先 Wayland，XCB 备用。此处只给独立 Krita 进程指定 XCB、Turnip ICD、Zink、LIBGL_KOPPER_DRI2=true、LIBGL_KOPPER_DISABLE=true 和 MESA_VK_WSI_DEBUG=sw。沿用 X11Session 的 DISPLAY 和 Xauthority、KWin 的按需 XWayland、既有触点与帧同步。Krita 日志证实 GL 画布使用 Turnip Adreno 660。呈现仍可能有软件复制。
+
+- 5.3.5 Qt 5 Wayland 软件画布在 3508 × 2480 上出现触摸延迟。强制 Zink 后临时 QWindow 的 makeCurrent 失败，KisOpenGLModeProber 触发断言。XCB 默认交换链创建失败，改用上述呈现选项后缩放通过。
+- 6.0.5 Qt 6 原生 Wayland 能创建上下文，自动选择 10 位时窗口黑屏，指定 8 位时透明。XCB 能显示画布并响应捏合。保留原来的 Krita 5 和默认文件关联，方便验证 M-Pencil 压感、倾斜和快捷键。Qt 6 版不含 PyQt6 脚本支持。
+- 在现有 Sid 桌面内以 celestia 身份执行仓库的 `bash tools/install-krita6.sh`，从菜单打开 **Krita 6 (GPU)**。安装器校验 Debian ARM64 的 Krita、krita-data、Qt 6 QuaZip，仅解包到用户目录，不修改 APT。可传入包含三个原名 deb 的离线目录。依赖当前镜像已有的库，镜像站可能清理旧包。配置、笔刷和缓存分别放在 ~/.config、~/.local/share、~/.cache 的 estoile-krita6 目录下。首次启动需等待资源库建立。回退直接打开原 Krita。
+- 调试版先保存并退出桌面。运行 `adb shell am instrument -w -e mode six org.celestia.estoile/.KritaPinchTest`，通过 gio launch 执行用户菜单文件，核对渲染器，模拟双指缩放并在中途旋转，松手 300 ms 后开始截图。换用 `-e mode large` 对照原 Krita。不带参数保留原 640 × 640 回归。脚本会退出测试桌面。截图只检查画布响应，不代表持续帧率。
+- 同尺寸、同一触摸脚本下，5.3.5 软件画布的截图宽度为 2188 → 2192 → 2212，未通过收缩断言。6.0.5 GPU 两轮分别为 1368 → 776 → 1400 和 1368 → 772 → 1400。窗口初始大小不同，不能据此推算加速倍数。
