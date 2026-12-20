@@ -65,3 +65,26 @@ bash tests/wps-session.sh
 本轮设备回归通过 X11 鉴权及拒绝无凭据连接。测试槽中强制 KWrite 使用 xcb，打开临时文档，通过 ADB 输入 X11input，点保存后从磁盘读回相同内容。Ghostty 中短管道断开后下一条 Flatpak 命令成功。日用槽冷启动后重新验证窗口管理器属性和鉴权。外接键鼠体验、X11 中文输入和图形性能未实测。
 
 本地 tests/x11-launch.py 需要允许 Linux 抽象 Unix 套接字，通过人为占用初始化路径验证失败回退及资源所有权，随后检查三个监听描述符均传给新进程。只验证交接，不启动真实 KWin。
+
+## WPS 365
+
+从 0.26.2-dev 起，已部署 Flatpak 和 Flathub 的日用桌面会在 Plasma 启动后后台预装 cn.wps.wps_365 的 aarch64/stable 版本。仅在 celestia 用户下安装，下载来源为 Flathub 及其清单指定的额外资源。APK 和系统归档不内嵌 WPS 二进制。版本随 Flathub 变化，独立于 Debian 快照。
+
+预装前检查至少 7 GiB 可用空间，这是针对本次版本设置的预留值。首次安装时请保持网络和会话运行。空间不足、网络失败或安装中断时可在下次启动日用桌面重试。已有安装会被识别。确认已装后写入 ~/.local/share/estoile/wps-preloaded，之后手动卸载不会在下次启动时被撤销。开发版可通过 adb shell run-as org.celestia.estoile cat cache/plasma68/wps-preload.log 检查安装记录。
+
+首次启动需自行阅读和决定是否接受协议。建议先把文档副本放到 ~/Documents，从 WPS 内打开。需要手动重装时可执行以下命令。
+
+```sh
+flatpak install --user --no-related flathub cn.wps.wps_365
+flatpak run cn.wps.wps_365
+```
+
+2026-12-20 在同一 DBY2-W00、同一 Flathub 提交和全新测试 HOME 复测。三个问题可以分别复现。
+
+- 菜单启动时 libkccservice.so 调用 if_nameindex，随后直接访问返回值。原始探针在 Sid 和 Freedesktop 26.08 中都返回 NULL 和 EACCES。对照 DroidDeck effe93d04 的 LinuxNetworkLinkComponent、BwrapSpawner.preload、tools/linuxfs/preload/netif.c 和 BwrapSpawnerTest。上游有网络快照、动态更新、预载和释放逻辑，是否进入具体应用取决于启动分支和运行时 ABI。Estoile 走 env -i，仅在 WPS 的 wps_runner 别名入口追加兼容库，保留 NativeGuest。仅在 EACCES 或 EPERM 时提供 lo，沿用 glibc 的 if_freenameindex，不模拟外网地址或 MAC，不改变网络访问权限。
+- 没有 user-dirs.dirs 时，Flatpak 不会把 xdg-documents 映射进来，即使 ~/Documents 已存在。仅在缺少配置时为 WPS 初始化 Documents，保留已有用户设置。已有自定义文件但未定义 XDG_DOCUMENTS_DIR 时需自行配置。
+- 打开 DOCX 时，Qt 在临时目录 bind，rename 到 kprometheus.* 后，子进程 connect 返回 ENOENT。对照 NativeGuest hook/setup.c 和 hook/sockets.c，长路径在 bind 和 connect 时使用缩短的套接字名，普通 rename 使用原路径。给 WPS 单独映射短目录 /tmp/wps 到应用视图的 /tmp 并设置 TMPDIR=/tmp，保留嵌套 X11 挂载。其他应用不变。
+
+回归可在独立槽中将 tests/wps-ifaces.c 用 guest-gcc 编译到 /pkgtest/wps-ifaces，并把 APK 内 assets/estoile-wps-net.so 放到 /pkgtest，再运行 tests/wps-session.sh。主机 tests/wps-net.sh 模拟成功、权限拒绝和内存不足。真机验收需从 Plasma 菜单打开 WPS，加载 LibreOffice 生成的 DOCX，编辑、保存、检查 ZIP 内 word/document.xml，然后退出并重新打开。本次在测试副本中完成菜单启动、协议页、编辑和保存。重启应用后从最近文档打开、继续编辑并保存，解压检查和独立 LibreOffice 读回都包含 xyz123。ADB 快速批量输入 EstoileRoundTrip 曾得到 EstoileRodddTrip，逐键输入正确。未验证实体键盘、中文、云服务、复杂排版和其他 Office 格式。
+
+0.26.2-dev 日用槽实测自动下载、安装标记、ARM64 引用及提交号核对通过。Plasma 菜单可搜索 WPS Office、表格、演示和 PDF。日用 HOME 独立打开首次许可页，没有复制测试副本的许可状态。

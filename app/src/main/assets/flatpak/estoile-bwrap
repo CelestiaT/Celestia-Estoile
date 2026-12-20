@@ -367,7 +367,22 @@ def run_by_app(s):
                 continue
             path = os.path.join(op["src"], "bin", entry)
             if os.path.islink(path) and os.path.isfile(os.path.join(op["src"], "bin", "wps_runner")):
-                argv = ["/usr/bin/bash", "-c", '. /app/bin/wps_runner',
+                # Qt renames a temporary socket before connecting to it.
+                # Keep the final path below sun_path so rename and connect
+                # resolve to the same inode. Preserve nested X11 binds.
+                if os.path.islink("/tmp/wps"):
+                    sys.exit("WPS temporary directory cannot be a symlink")
+                os.makedirs("/tmp/wps", mode=0o700, exist_ok=True)
+                for mount in ops:
+                    if mount["t"] == "bind" and mount["dest"] == "/tmp":
+                        mount["src"] = "/tmp/wps"
+                s.env["TMPDIR"] = "/tmp"
+                # Set it after env -i so NativeGuest's loader stays first.
+                ops.append({"t": "bind", "src": "/usr/local/lib/estoile-wps-net.so",
+                            "dest": "/run/estoile-wps-net.so"})
+                argv = ["/usr/bin/bash", "-c",
+                        'export LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD:}/run/estoile-wps-net.so"; '
+                        '. /app/bin/wps_runner',
                         "/app/bin/" + entry, *argv[1:]]
                 if s.env.get("DISPLAY") and not s.env.get("WAYLAND_DISPLAY"):
                     s.env.update(QT_QPA_PLATFORM="xcb", QT_X11_NO_MITSHM="1")

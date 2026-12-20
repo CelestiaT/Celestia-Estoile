@@ -10,6 +10,23 @@ if [ "$XDG_RUNTIME_DIR" = /run/estoile ]; then
         [ -L "$link" ] || ln -s "../estoile/$name" "$link" || [ -L "$link" ] || exit 1
     done
 fi
+# Flatpak reads XDG directories before it creates the bwrap request.
+# The minimal desktop does not ship xdg-user-dirs-update. Never replace
+# user choices or grant an additional --filesystem permission.
+for arg in "$@"; do
+    case "$arg" in
+        cn.wps.wps_365|cn.wps.wps_365/*)
+            config=${XDG_CONFIG_HOME:-"$HOME/.config"}
+            if [ ! -e "$config/user-dirs.dirs" ] && [ ! -L "$config/user-dirs.dirs" ]; then
+                (umask 077
+                 mkdir -p "$config" "$HOME/Documents" || exit 1
+                 set -C
+                 printf '%s\n' 'XDG_DOCUMENTS_DIR="$HOME/Documents"' >"$config/user-dirs.dirs"
+                ) || echo "Could not initialize XDG Documents" >&2
+            fi
+            break ;;
+    esac
+done
 export FLATPAK_BINARY=/usr/local/bin/flatpak
 export FLATPAK_BWRAP=/usr/local/bin/estoile-bwrap
 export XDG_DATA_DIRS="$HOME/.local/share/flatpak/exports/share:/usr/local/share:/usr/share"
