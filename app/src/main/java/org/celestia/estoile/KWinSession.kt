@@ -21,14 +21,14 @@ internal class KWinSession(
     isolatedInput: Boolean = false,
     private val gpuClients: Boolean = plasma && PlasmaProfile.vulkan(context),
     private val graphicsTest: String? = null,
-    candidate: String? = null
+    candidate: String? = null,
+    private val height: Int = if (plasma) PlasmaProfile.height(context, width) else width * 5 / 8
 ) : AutoCloseable {
     private val root = when {
         plasma -> PlasmaProfile.root(context, candidate)
         quick -> QuickImage.prepare(context)
         else -> File(context.cacheDir, "kwroot")
     }
-    private val height = if (plasma) PlasmaProfile.height(context, width) else width * 5 / 8
     private var audio: DesktopAudio? = null
     private var flatpak: FlatpakSpawner? = null
     private var x11: X11Session? = null
@@ -127,6 +127,7 @@ internal class KWinSession(
         }
     }
 
+    private var firefoxMode = false
     private var support: Process? = null
     private var activities: Process? = null
     private var favorites: Process? = null
@@ -160,6 +161,11 @@ internal class KWinSession(
         if (!id.exists() || id.length() < 32) id.writeText(UUID.randomUUID().toString().replace("-", "") + "\n")
         run.mkdirs()
         Os.chmod(run.path, 448)
+        if (plasma && PlasmaProfile.managed(root)) {
+            firefoxMode = runCatching {
+                FirefoxMode.prepare(root, PlasmaProfile.browserExperiment(context))
+            }.onFailure { android.util.Log.w("Estoile", "Skipping Firefox experiment", it) }.getOrDefault(false)
+        }
         listOf("bus","wayland-1").forEach { File(run,it).delete() }
     }
 
@@ -270,9 +276,12 @@ internal class KWinSession(
                 put("MOZ_ENABLE_WAYLAND", "1")
                 put("LD_LIBRARY_PATH", (overlay?.let { "$it:" } ?: "") +
                     "/usr/lib/aarch64-linux-gnu/libproxy:/usr/lib/aarch64-linux-gnu/pulseaudio")
-                put("XDG_DATA_DIRS", if (flatpak != null)
-                    "/home/celestia/.local/share/flatpak/exports/share:/usr/local/share:/usr/share"
-                    else "/usr/local/share:/usr/share")
+                put("XDG_DATA_DIRS", buildList {
+                    if (firefoxMode) add(FirefoxMode.DATA)
+                    if (flatpak != null) add("/home/celestia/.local/share/flatpak/exports/share")
+                    add("/usr/local/share")
+                    add("/usr/share")
+                }.joinToString(":"))
                 put("XDG_MENU_PREFIX", "plasma-")
                 put("XDG_CONFIG_DIRS", "/etc/xdg")
                 put("XDG_SESSION_DESKTOP", "KDE")

@@ -23,8 +23,25 @@ internal object PlasmaProfile {
     fun vulkan(context: Context): Boolean =
         context.getSharedPreferences("plasma", Context.MODE_PRIVATE).getBoolean("vulkan68", true)
 
-    fun previewScale(context: Context): Int =
-        if (context.getSharedPreferences("plasma", Context.MODE_PRIVATE).getBoolean("large68", false)) 150 else 120
+    fun browserExperiment(context: Context): Boolean =
+        context.getSharedPreferences("plasma", Context.MODE_PRIVATE).getBoolean("browserExperiment", false)
+
+    val scales = listOf(100, 125, 150, 175, 200, 250)
+
+    fun scalePercent(context: Context): Int {
+        val prefs = context.getSharedPreferences("plasma", Context.MODE_PRIVATE)
+        val legacy = if (prefs.getBoolean("large68", false)) 125 else 100
+        return prefs.getInt("scalePercent", legacy).takeIf { it in scales } ?: legacy
+    }
+
+    fun previewScale(context: Context): Int = scalePercent(context) * 120 / 100
+
+    // KWin multiplies the integer xdg_toplevel size by the preferred scale.
+    // Match its QSize rounding before allocating the fixed-size DMA-BUF target.
+    fun modePixels(pixels: Int, scale120: Int): Int {
+        val logical = (pixels * 120 + scale120 / 2) / scale120
+        return (logical * scale120 + 60) / 120
+    }
 
     fun managed(root: File) = File(root, "var/lib/dpkg/info/estoile-runtime.list").isFile
 

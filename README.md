@@ -1,6 +1,6 @@
 # Celestia-Estoile
 
-面向 Snapdragon 888 / Adreno 660 的横屏 Linux 桌面。Android 应用私有目录中运行 Debian Sid ARM64 固定快照、KDE Plasma 6.8.4 和 Wayland，无需 Android root 或 proot。当前离线版 **0.30.2**。安装签名 APK 后在应用内选择配套 `.estoile` 镜像，详见 [安装和换机](INSTALL.md)。详见 [移植计划](Celestia-Estoile-Plan.md) 和 [M4 迁移与回退](M4-Plan.md#14-m4f-日用桌面)。
+面向 Snapdragon 888 / Adreno 660 的横屏 Linux 桌面。Android 应用私有目录中运行 Debian Sid ARM64 固定快照、KDE Plasma 6.8.4 和 Wayland，无需 Android root 或 proot。当前离线版 **0.30.3**。安装签名 APK 后在应用内选择配套 `.estoile` 镜像，详见 [安装和换机](INSTALL.md)。详见 [移植计划](Celestia-Estoile-Plan.md) 和 [M4 迁移与回退](M4-Plan.md#14-m4f-日用桌面)。
 
 音频输出、构建输入与测试见 [桌面音频](AUDIO.md)。另见 [日用桌面遗留问题与回归清单](FOLLOW-UP.md)。
 
@@ -297,7 +297,7 @@ tools/install-plasma68.sh "$SERIAL"
 adb -s "$SERIAL" shell am instrument -w -e preview 68 org.celestia.estoile/.PlasmaTest
 ```
 
-重新打开应用后选择「Plasma 6.8.4 · 桌面」。桌面入口默认 100%，勾选下方复选框后下次启动为 125%。嵌套 KWin 6.8 根据宿主提供的 wp_fractional_scale_v1 设定比例，KDE 内的缩放滑块不会改变宿主比例。触摸支持 Wayland 文本输入的控件时由 KWin 调起 Plasma Keyboard。顶部的应用键盘仍可手动使用。
+重新打开应用后选择「Plasma 6.8.4 · 桌面」。桌面入口默认 100%，在 root 页面可选择 100%、125%、150%、175%、200%、250%，下次启动生效。嵌套 KWin 6.8 根据宿主提供的 wp_fractional_scale_v1 设定比例，KDE 内的缩放滑块不会改变宿主比例。触摸支持 Wayland 文本输入的控件时由 KWin 调起 Plasma Keyboard。顶部的应用键盘仍可手动使用。
 
 - 桌面目录为 `files/m3/plasma68`，使用独立的 home、D-Bus 和 Wayland 套接字。日志在 `cache/plasma68`。这是基于 trixie-slim 展开 sid 和 experimental 软件包的运行时快照，dpkg 数据库只反映底包，请勿在其中用 APT 升级。独立终端的软件源保持不变。
 - `desktop/plasma68.lock` 固定 arm64 软件包的 SHA256 与镜像路径。维护者可用 `tools/resolve-plasma68.sh` 在主机 QEMU 下重新解析签名索引，输出完整清单 `build/k68/plasma.lock` 和增量清单 `build/k68/apps.lock`。滚动仓库可能移除旧包，需保留已验证的 `build/k68/debs` 缓存。更新 KWin 时检查 `compositor/kgsl68.c` 依赖的 C++ 符号。

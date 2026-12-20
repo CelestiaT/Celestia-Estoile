@@ -87,8 +87,10 @@ internal class SessionEngine(context: Context, val intent: Intent) : ContextWrap
     private val zink by lazy { intent.getBooleanExtra("zink", false) }
     private val pool by lazy { intent.getBooleanExtra("pool", false) }
     private val dma by lazy { zink || pool || intent.getBooleanExtra("dma", false) }
-    val W by lazy { if (plasma) PlasmaProfile.width(this) else if (dma || kwin) 1280 else 1200 }
-    val H by lazy { if (plasma) PlasmaProfile.height(this, W) else W * 5 / 8 }
+    private val scale120 by lazy { if (plasma) PlasmaProfile.previewScale(this) else 120 }
+    private val nominalWidth by lazy { PlasmaProfile.width(this) }
+    val W by lazy { if (plasma) PlasmaProfile.modePixels(nominalWidth, scale120) else if (dma || kwin) 1280 else 1200 }
+    val H by lazy { if (plasma) PlasmaProfile.modePixels(PlasmaProfile.height(this, nominalWidth), scale120) else W * 5 / 8 }
     @Volatile internal var onFrame: ((Long, Long, Long, Int) -> Unit)? = null
     private val stream by lazy { plasma && !intent.getBooleanExtra("bitmapTest", false) }
     private val wakeLock = Any()
@@ -162,7 +164,7 @@ internal class SessionEngine(context: Context, val intent: Intent) : ContextWrap
             }
             pendingSlot?.let { DesktopSlots.begin(applicationContext, it) }
             val candidate = pendingSlot ?: if (debug) intent.getStringExtra("candidate") else null
-            KWinSession(applicationContext, quick, plasma, W, candidate = candidate).use { desktop ->
+            KWinSession(applicationContext, quick, plasma, W, scale120, height = H, candidate = candidate).use { desktop ->
                 penSession = desktop
                 desktop.run { process, log ->
                     render(process, log, desktop)

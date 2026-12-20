@@ -117,11 +117,35 @@ class MainActivity : Activity() {
                 }
             })
             panel.addView(android.widget.CheckBox(this).apply {
-                text = "使用 125% 启动缩放"
-                isChecked = PlasmaProfile.previewScale(context) == 150
+                text = "Firefox 实验模式 · Zink 与独立刷新调度"
+                isChecked = PlasmaProfile.browserExperiment(context)
                 setOnCheckedChangeListener { _, checked ->
                     context.getSharedPreferences("plasma", MODE_PRIVATE).edit()
-                        .putBoolean("large68", checked).apply()
+                        .putBoolean("browserExperiment", checked).apply()
+                }
+            })
+            panel.addView(Button(this).apply {
+                fun title() { text = "桌面缩放   ${PlasmaProfile.scalePercent(context)}%" }
+                title()
+                setOnClickListener {
+                    val choices = PlasmaProfile.scales
+                    val w = PlasmaProfile.width(context)
+                    val h = PlasmaProfile.height(context, w)
+                    val labels = choices.map { percent ->
+                        val logicalW = (w * 100 + percent / 2) / percent
+                        val logicalH = (h * 100 + percent / 2) / percent
+                        "$percent%     $logicalW × $logicalH"
+                    }
+                    SettingsDialog(this@MainActivity)
+                        .setTitle("桌面缩放")
+                        .setMessage("右侧为可用的逻辑分辨率，下次启动桌面时生效。")
+                        .setSingleChoiceItems(labels.toTypedArray(),
+                            choices.indexOf(PlasmaProfile.scalePercent(context))) { dialog, index ->
+                            context.getSharedPreferences("plasma", MODE_PRIVATE).edit()
+                                .putInt("scalePercent", choices[index]).apply()
+                            title()
+                            dialog.dismiss()
+                        }.show()
                 }
             })
         }

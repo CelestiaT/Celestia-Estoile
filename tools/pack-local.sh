@@ -2,7 +2,7 @@
 # Create the offline Android release directory without copying development or user state.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-version=0.30.2
+version=0.30.3
 name=Celestia-Estoile-$version
 apk=build/m5/$name.apk
 image=Estoile-Sid-20261218-r2-arm64.estoile
@@ -25,7 +25,7 @@ apk=$stage/$name.apk
 python3 tests/audio.py "$apk"
 "$sdk/apksigner" verify --print-certs "$apk" | grep 'certificate SHA-256 digest' >"$stage/CERTIFICATE.txt"
 badging=$("$sdk/aapt2" dump badging "$apk")
-[[ $badging == *"package: name='org.celestia.estoile' versionCode='44' versionName='$version'"* ]]
+[[ $badging == *"package: name='org.celestia.estoile' versionCode='45' versionName='$version'"* ]]
 [[ $badging != *application-debuggable* && $badging == *"native-code: 'arm64-v8a'"* ]]
 manifest=$("$sdk/aapt2" dump xmltree "$apk" --file AndroidManifest.xml)
 [[ $manifest == *InstallService* && $manifest != *TerminalActivity* && $manifest != *instrumentation* ]]

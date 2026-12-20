@@ -91,3 +91,45 @@ DBY2-W00，Plasma 6.8.4。对照上表 DroidDeck effe93d04 的 droiddeck-session
 | XWayland KWin 标题栏 | 59.2、59.4、59.4 | 27 / 1726 ms |
 
 其他默认组曾达到 48.7、53.3、58.6 次/秒。上述三组各一次 Android Surface 短采样分别约 49、50、52 次提交/秒，均有约 33 ms 的 P95 间隔，包含整个桌面。拖边响应改善较明确，尚不能断言所有网页更流畅。优先保留 Wayland，XWayland 供重滚动用户实测。签名 APK 覆盖安装后从日用底栏打开 Firefox，三个按钮可见，窗口右缘从约 2380 拖至 2630 再拖回，最大化和还原均正常。未操作个人网页或改写个人偏好。
+
+## 0.30.3 · 嵌套工作区倍率
+
+对照 DroidDeck effe93d04 的 droiddeck-desktop、tools/desktop-kde/build-kwin.sh、0001-respect-nested-desktop-scale.patch 和 waylandcomp 输出。上游以 DROIDDECK_NESTED_SCALE 启用补丁，区分外层呈现倍率与内层工作区倍率，重算光标、触摸和图层。此处保留 Debian KWin 6.8.4 的原生 WaylandOutput::applyConfigure。它将整数逻辑尺寸乘 m_pendingScale；applyChanges 不接管比例。Android 设置是启动时的倍率来源，未引入另一套 KWin 补丁。
+
+MainActivity 保存百分比，缺少该值时沿用 large68。SessionEngine 在会话中固定倍率与输出尺寸，KWinSession 传给宿主及笔输入映射。nested68.h 以 120 为单位发布 wp_fractional_scale_v1，server.c 发送整数 xdg_toplevel.configure 并从实际窗口几何获取输入缩放。纹理和 DMA-BUF 仍须严格同尺寸。以 2100 × 1380 的 175% 为例，逻辑高度为 789，乘回倍率得 1380.75，KWin 舍入为 1381。宿主在创建纹理前也按此值分配；保留用户选择的名义分辨率。100% 和已有 125% 选择保留。
+
+执行 `./gradlew --offline :app:compileReleaseKotlin` 后运行 `bash tests/scale-modes.sh`。在 DBY2-W00 的 6 × 6 个组合核对协议舍入及不超过 1 像素的尺寸误差，同时验证浏览器启动器覆盖、回退和本地偏好保留。
+
+## 0.30.3 · Bilibili 滚动
+
+同一台设备，2100 × 1380，100%，Firefox ESR 最大化。Android 的 SurfaceFlinger --latency 只统计桌面提交。原窗口三次录得 P95 约 42、33、33 ms。XWayland 三次约 33、25、33 ms，但用户确认没有体感改善，保留底栏 Wayland。X11 与 Wayland 测试期间可见 GL_EXT_shader_texture_lod 报错，未确认与卡顿有因果关系。
+
+另用 scrcpy 录短片比较内容位移。仅在可录制的公开页面使用，避开私人数据。启动录制约两秒后执行相同的往返滑动。保留单独的测试记录，不要将录屏提交入库。
+
+```sh
+scrcpy --no-audio --no-control --no-playback --max-size=960 --max-fps=60 --time-limit=7 --record=scroll.mkv &
+rec=$!
+sleep 2
+adb shell 'input touchscreen swipe 1100 1520 1100 530 1800; input touchscreen swipe 1100 530 1100 1520 1800'
+wait "$rec"
+python3 tests/scroll-motion.py scroll.mkv
+```
+
+按相邻帧中心区域的灰度差估算垂直位移，包含录制开销、动态推荐和页面动画。日用配置中 XWayland 在 3.57 秒检测到 86 次，Wayland 在 3.58 秒检测到 103 次。新建临时配置测试时，两轮默认 Wayland 获得 112 和 86 次位移，间隔 P95 约 75 和 97 ms。按 DroidDeck 桌面图形变量只对 Firefox 入口设置 Zink、Kopper，同时设置 widget.wayland.vsync.enabled=false，获得 116 和 154 次，P95 约 67 和 50 ms。样本不足以推断所有网站的流畅度。没有开启强制硬件 WebRender、关闭浏览器安全隔离或改变其他应用的驱动。
+
+实验默认关闭。开启后，KWinSession 在建立 D-Bus 和重建 KService 索引前把 /run/estoile/firefox 放在 XDG_DATA_DIRS 首位，复用 Debian 桌面入口及 URL 参数。关闭后不再提供这个目录，且只移除内容匹配的受管 ESR 默认值。保留自定义启动器和个人首选项。浏览器已运行时需要彻底退出才能切换环境。
+
+### Speedometer 3.1
+
+使用 [BrowserBench Speedometer 3.1](https://browserbench.org/Speedometer3.1/) 的 Start Test 完整运行 580 项。测试程序和网页滚动实验是两套独立指标。0.30.2 设备上使用临时配置模拟开关；底栏等效的 Firefox ESR 二进制，2100 × 1380、100%，窗口请求 2100 × 1330，不录屏。每次完全退出 Firefox，避免复用已有进程。用 `bash tests/firefox-speedometer.sh stock`、`combo`、`timer` 分别复测。复测前关闭 0.30.3 的实验开关，重新进入 Plasma，以免受系统默认偏好影响。
+
+| 运行顺序 | 变量 | 网页报告得分 |
+| --- | --- | --- |
+| 1 | Wayland 默认值 | 5.72 ± 0.23 |
+| 2 | Firefox 单独使用 Zink 与 Kopper，停用 widget.wayland.vsync.enabled | 6.01 ± 0.33 |
+| 3 | 仅停用 widget.wayland.vsync.enabled | 5.96 ± 0.26 |
+
+各一轮，页面报告的误差区间重叠。组合模式与仅改调度的点估计仅差 0.05 分，无法把收益归因于 Zink。此测试不能代替真实网页滚动、音视频、输入和窗口缩放体验。保留 Wayland 原有默认值，组合模式仅供手动试用。
+
+0.30.3 同签名覆盖安装后在 root 设置页依次选择 175%、250%、200%、150%、125%、100%。每档重新启动，确认 KWin、Plasma 进程和不同尺寸的桌面面板。最终恢复 2100 × 1380、100%。未逐档复测笔和实体键鼠。从原底栏入口启动 Firefox，检查进程环境确认 GALLIUM_DRIVER=zink，检查 /etc/firefox-esr/estoile-vsync.js 中的默认值。未强制覆盖个人首选项。
+最后在该日用进程中打开 Bilibili 首页，同一手势测得 3.63 秒内 115 次画面位移，间隔中位数 32.5 ms、P95 约 67 ms。长帧仍存在。
