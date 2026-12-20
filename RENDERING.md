@@ -151,3 +151,35 @@ DBY2-W00 原生分辨率档 150%，从 Ghostty 使用 Debian 20261218T140000Z ar
 - chromium 与 chromium-common 156.0.8078.149-1，补充 libxnvctrl0。运行 usr/lib/chromium/chromium --ozone-platform=wayland --user-data-dir=临时目录 --no-first-run --no-default-browser-check chrome://gpu。drmGetDevices2 返回 Permission denied，随后 No usable sandbox，未进入 GPU 诊断页。未安装系统级 SUID helper，未验证其他 Chromium 发行版。
 
 强制合成测试退出前的日志尾部反复出现 Shared memory PlatformHandle is not safe to map 及子进程 signal 11。另用 DroidDeck 的 MOZ_SHM_NO_SEALS=1 在独立临时配置中复测约 25 秒，仍然透明。第二轮日志尾部有 Sandbox: Couldn't list /dev 和 GL_EXT_shader_texture_lod 扩展检查报错。两次时长不同，只检查了末尾十行，不能推断崩溃消失或着色器检查就是故障原因。未将该环境变量加入日用启动器。
+
+### Chromium 156 二次验证与本地 Speedometer 3.1
+
+补充更正上一轮对 DroidDeck effe93d04 的判断。droiddeck-desktop-gpu 保留普通桌面入口，但 linuxfs/preload/net.c 和 binfmt.c 在 exec 和 spawn 路径还会调用 webhelper.c 的 dd_webhelper_argv。它在主进程旁或上一级查找 chrome-sandbox，可能追加关闭沙箱的选项，并在有 DISPLAY 且未指定 Ozone 后端时选择 X11。子进程、同目录内部启动和 Electron Node 模式有例外。AppImage 还有独立启动逻辑。test_webhelper_preload.py 和 test_desktop_chromium_apps.py 共 24 项通过，只验证参数与入口。Estoile 未移植全局注入。
+
+DBY2-W00，Debian ARM64 Chromium 156.0.8078.149-1。私有临时目录解包 chromium、chromium-common、chromium-sandbox 和 libxnvctrl0。原版 chrome-sandbox 权限 4755，实际 UID 10314，启动报 SUID helper 属主不合要求。Android 应用身份无法靠来宾里显示的 root 获得该权限。另一个独立失败发生在 process_singleton_posix.cc，NativeGuest 默认 TMPDIR 带完整系统代次路径，拼接 org.chromium.Chromium.XXXXXX/SingletonSocket 后过长。仅对测试进程指定应用私有 cache 作为 TMPDIR 后通过该步骤。
+
+经用户同意，以下 Chromium 测试临时关闭浏览器沙箱，关闭平板 Wi-Fi，限制域名解析和代理，仅使用独立空配置、内置诊断和本地测试页。未测试互联网、账号、视频解码或日常网页安全性。没有把这些选项加入日用启动器。测试时显式选择 Zink 和 Kopper，ANGLE 测试允许 GPU 光栅化并忽略图形黑名单。先检查 chrome://gpu 的 Compositing，再看 Rasterization 和实际窗口。不能凭 Vulkan 或 WebGL 已启用判断最终合成。
+
+| Ozone / ANGLE | 诊断和输出 |
+|---|---|
+| X11 默认 | 出现钱包提示，取消后未看到正常页面 |
+| Wayland / Vulkan | GaneshVulkan，Turnip Adreno 660，硬件光栅化、软件合成。wayland_surface_factory.cc 报该组合不兼容，Skia 创建 Vulkan surface 失败 |
+| Wayland / OpenGL | GaneshGL，Zink / Turnip，硬件光栅化、软件合成 |
+| X11 / Vulkan | Mesa 报 No DRI3 support detected，Skia 共享上下文初始化失败，窗口黑屏 |
+| X11 / OpenGL | Mesa 同样提示缺少 DRI3，获取垂直同步参数失败，未显示可用的 GPU 诊断页 |
+
+#### 离线复测
+
+WebKit/Speedometer 的 release/3.1 分支，测试归档对应 1386415be8fef2f6b6bbdbe1828872471c5d802a。主机 Python 3.12+，使用 USB ADB。测试当时通过 python3 -m http.server 仅监听回环地址。下列脚本增加了归档校验和退出清理，单独验证了首页和 main.mjs，并检查错误归档会被拒绝。
+
+```sh
+curl -fL https://codeload.github.com/WebKit/Speedometer/tar.gz/refs/heads/release/3.1 -o build/speedometer31.tgz
+adb reverse --no-rebind tcp:18371 tcp:18371
+python3 tests/speedometer-local.py build/speedometer31.tgz
+# 测完按 Ctrl+C 关闭本地服务，再撤销转发
+adb reverse --remove tcp:18371
+```
+
+浏览器单独打开 http://127.0.0.1:18371/?startAutomatically 。核对版本 3.1、默认 580 项、结果页和服务日志。准备测试时请使用独立配置，关闭其他浏览器和录屏，记录显示模式、后端、顺序和沙箱状态。
+
+本轮 0.30.4，平板 2800 × 1840 档、150%，最大化，临时空配置。先运行 Chromium 156 Wayland + ANGLE Vulkan，7.36 ± 0.34。关闭后运行 Firefox ESR 153.9.0 Wayland + Zink 和独立刷新实验，5.69 ± 0.23。两次均完成 580 项。单轮点估计差约 29%，沙箱状态、浏览器提示条和实际内容区、热状态、运行顺序均可能影响结果。不能推断网页滚动帧率或认为 Vulkan 带来了同等收益。
