@@ -330,7 +330,12 @@ class MainActivity : Activity() {
         fun open(page: Int) {
             select(page)
             settingsVisible = true
+            row.animate().cancel()
+            row.alpha = 0f
+            row.translationY = dp(16).toFloat()
             row.visibility = View.VISIBLE
+            row.animate().alpha(1f).translationY(0f).setDuration(280)
+                .setInterpolator(android.view.animation.PathInterpolator(.2f, 0f, 0f, 1f)).start()
             row.requestFocus()
         }
         settings = row
@@ -356,8 +361,12 @@ class MainActivity : Activity() {
     private lateinit var settings: View
     private var settingsVisible = false
     private fun leaveSettings() {
-        settings.visibility = View.GONE
+        if (!settingsVisible) return
         settingsVisible = false
+        settings.animate().cancel()
+        settings.animate().alpha(0f).translationY(dp(12).toFloat()).setDuration(180)
+            .setInterpolator(android.view.animation.PathInterpolator(.4f, 0f, 1f, 1f))
+            .withEndAction { settings.visibility = View.GONE }.start()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

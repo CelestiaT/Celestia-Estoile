@@ -31,6 +31,12 @@ DBY2-W00 实测从启动器进入 root 配置、返回选择 celestia、打开�
 
 参考 DroidDeck effe93d04 的 SessionActivity 返回分发、togglePcKeyboard、KeyboardHost、KeyboardCapture、PcKeyboard 的修饰键和按键释放，以及 SessionKeyboardPadTest、KeyboardHostTest。这里仅处理 Linux 座席。打开六行备用键盘即隐藏工具条并释放鼠标捕获，Android 返回键先关闭备用键盘，恢复原来的显示区域和鼠标捕获。实体鼠标来源的返回事件仍按中键处理。Plasma Keyboard 独立工作。
 
-布局依据用户提供的 example.html，包含 F1–F12、DEL、双侧修饰键、WIN、Caps Lock 和倒 T 方向键。点修饰键后再点目标键，组合发往 evdev，逆序松开。Fn 是本地层，配合左右上下分别发送 Home、End、Page Up、Page Down。Caps 指示仅反映备用键盘的切换，不跟踪外接键盘 LED。
+布局依据用户提供的 example.html，包含 F1–F12、DEL、双侧修饰键、WIN、Caps Lock 和倒 T 方向键。0.27.0 起按住修饰键时用另一指点目标键，松手即释放。单按 WIN 发出完整的左 Meta 按下与松开事件。Fn 是本地层，配合左右上下分别发送 Home、End、Page Up、Page Down。Caps 指示仅反映备用键盘的切换，不跟踪外接键盘 LED。
 
 真机回归使用 FullscreenTest 注入 Android 返回按键、角落双击和工具条外点击，检查窗口尺寸和退出取消。另在 KWrite 新建临时草稿，键入后点击「返回」再取消，检查文字保留。按「结束桌面」仍有丢失未保存内容的风险。
+
+### 0.27.0 触点与过渡
+
+对照 DroidDeck effe93d04 的 SessionActivity → PcKeyboard → sendGuestKey → compositor.c，以及 GuestKeys、KeyboardHost 与 ShortcutsRelay。保留按下时发送、取消和离开时释放的逻辑。按平板多指使用需求取消单次与锁定修饰键模式。应用键盘直接发送 evdev，不走 Android 实体 Win 键拦截路径。外层 compositor/server.c 把事件送给嵌套 KWin，由 KWin 管理键盘状态和快捷键。Fn 在触点按下时决定方向键映射，先松 Fn 也能释放原来的导航键。实体与屏幕键盘同时按住同一键时，最后一个来源松开才释放。
+
+键盘使用与工具条相同的深色表面和粉色强调，保留六行键位比例。root 配置页淡入上移，退出反向过渡。进入桌面时在壁纸下方显示进度环和操作提示，桌面就绪后随遮罩淡出。

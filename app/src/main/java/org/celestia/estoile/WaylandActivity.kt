@@ -126,7 +126,19 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
     private var lastY = 0
     internal lateinit var status: TextView
     private var keyboard: DesktopKeyboard? = null
-    private val hardware = HardwareKeyboard { code, down -> send(if (down) 7 else 8, 0, 0, code) }
+    // The physical and on-screen keyboards share one Wayland seat.
+    private val keyOwners = mutableMapOf<Int, Int>()
+    private fun seatKey(code: Int, down: Boolean) {
+        val count = keyOwners[code] ?: 0
+        if (down) {
+            keyOwners[code] = count + 1
+            if (count == 0) send(7, 0, 0, code)
+        } else if (count == 1) {
+            keyOwners.remove(code)
+            send(8, 0, 0, code)
+        } else if (count > 1) keyOwners[code] = count - 1
+    }
+    private val hardware = HardwareKeyboard(::seatKey)
 
     internal lateinit var desktopView: SurfaceView
         private set
@@ -251,17 +263,27 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         display.addView(view, FrameLayout.LayoutParams(-1, -1))
         column.addView(display, LinearLayout.LayoutParams(-1, 0, 1f))
         if (plasma) {
-            keyboard = DesktopKeyboard(this) { code, down ->
-                send(if (down) 7 else 8, 0, 0, code)
-            }.apply { visibility = View.GONE }
+            keyboard = DesktopKeyboard(this, ::seatKey).apply { visibility = View.GONE }
             display.addView(keyboard, FrameLayout.LayoutParams(-1, keyHeight, Gravity.BOTTOM))
             loading = FrameLayout(this).apply {
                 addView(wallpaper())
-                addView(caption("正在进入 Plasma…    ·    双击左上角打开工具条", 16).apply {
-                    gravity = Gravity.CENTER
-                    background = shape(0xe5261e30, 30)
-                    setPadding(dp(24),dp(14),dp(24),dp(14))
-                }, FrameLayout.LayoutParams(-2,-2,Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM).apply {
+                addView(View(context).apply {
+                    background = android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,
+                        intArrayOf(0xed140f19.toInt(), 0xa6140f19.toInt(), 0x00140f19))
+                }, FrameLayout.LayoutParams(-1, dp(280), Gravity.BOTTOM))
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    addView(ProgressBar(context).apply {
+                        contentDescription = "正在进入 Plasma"
+                        indeterminateTintList = android.content.res.ColorStateList.valueOf(0xffffb3c1.toInt())
+                    }, LinearLayout.LayoutParams(dp(44), dp(44)))
+                    addView(caption("双击左上角打开工具条", 16).apply {
+                        gravity = Gravity.CENTER
+                        setPadding(0, dp(16), 0, 0)
+                    }, LinearLayout.LayoutParams(-2, -2))
+                }, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
                     bottomMargin = dp(56)
                 })
                 isClickable = true
@@ -411,6 +433,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         engine.focus(this, hasFocus && resumed)
         syncCapture()
         if (!hasFocus) {
+            keyboard?.reset()
             hardware.releaseAll()
             updateButtons(0)
         }
