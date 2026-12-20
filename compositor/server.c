@@ -440,15 +440,15 @@ JNI(step)(JNIEnv *e, jobject self, jobject dst, jint time, jint timeout) {
     return rc < 0 ? -1 : dirty;
 }
 JNI(bufferType)(JNIEnv *e, jobject self) { return last_kind; }
-JNI(input)(JNIEnv *e, jobject self, jint kind, jint x, jint y, jint code, jint time) {
+JNI(input)(JNIEnv *e, jobject self, jint kind, jint x, jint y, jint code, jint time, jboolean end_frame) {
     if (!focused || !surface) return 0;
     wl_fixed_t fx = wl_fixed_from_int(x), fy = wl_fixed_from_int(y);
     if (touch && kind <= 3) {
-        if (kind == 0) wl_touch_send_down(touch, next_serial(), time, surface, 0, fx, fy);
-        if (kind == 1) wl_touch_send_motion(touch, time, 0, fx, fy);
-        if (kind == 2) wl_touch_send_up(touch, next_serial(), time, 0);
+        if (kind == 0) wl_touch_send_down(touch, next_serial(), time, surface, code, fx, fy);
+        if (kind == 1) wl_touch_send_motion(touch, time, code, fx, fy);
+        if (kind == 2) wl_touch_send_up(touch, next_serial(), time, code);
         if (kind == 3) wl_touch_send_cancel(touch);
-        else wl_touch_send_frame(touch);
+        else if (end_frame) wl_touch_send_frame(touch);
     }
     if (pointer && kind >= 4 && kind <= 6) {
         wl_pointer_send_motion(pointer, time, fx, fy);

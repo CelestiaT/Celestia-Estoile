@@ -62,6 +62,7 @@ internal class KWinSession(
 
     private val inputFile = File(File(root, "home/celestia/.config"), if (isolatedInput) "estoile-input-test.json" else "estoile-input.json")
     private var suppressTouch = false
+    private var contacts = 0
 
     fun inputEnabled(): BooleanArray {
         val settings = runCatching { org.json.JSONObject(inputFile.readText()) }.getOrNull()
@@ -77,13 +78,21 @@ internal class KWinSession(
         check(samples.offer(message.array()))
     }
 
-    fun input(kind: Int, x: Int, y: Int, code: Int, time: Int) {
-        // Latch for the entire contact so that a disabled device never loses its up.
+    fun input(kind: Int, x: Int, y: Int, code: Int, time: Int, endFrame: Boolean = true) {
+        // Latch the device setting until every contact has ended or been canceled.
         if (plasma && kind in 0..3) {
-            if (kind == 0) suppressTouch = !inputEnabled()[0]
+            val bit = 1 shl code
+            when (kind) {
+                0 -> {
+                    if (contacts == 0) suppressTouch = !inputEnabled()[0]
+                    contacts = contacts or bit
+                }
+                2 -> contacts = contacts and bit.inv()
+                3 -> contacts = 0
+            }
             if (suppressTouch) return
         }
-        WaylandBridge.input(kind, (x / scale).toInt(), (y / scale).toInt(), code, time)
+        WaylandBridge.input(kind, (x / scale).toInt(), (y / scale).toInt(), code, time, endFrame)
     }
 
     fun writePen(bytes: ByteArray) {

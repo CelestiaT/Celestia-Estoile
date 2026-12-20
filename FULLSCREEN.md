@@ -40,3 +40,11 @@ DBY2-W00 实测从启动器进入 root 配置、返回选择 celestia、打开�
 对照 DroidDeck effe93d04 的 SessionActivity → PcKeyboard → sendGuestKey → compositor.c，以及 GuestKeys、KeyboardHost 与 ShortcutsRelay。保留按下时发送、取消和离开时释放的逻辑。按平板多指使用需求取消单次与锁定修饰键模式。应用键盘直接发送 evdev，不走 Android 实体 Win 键拦截路径。外层 compositor/server.c 把事件送给嵌套 KWin，由 KWin 管理键盘状态和快捷键。Fn 在触点按下时决定方向键映射，先松 Fn 也能释放原来的导航键。实体与屏幕键盘同时按住同一键时，最后一个来源松开才释放。
 
 键盘使用与工具条相同的深色表面和粉色强调，保留六行键位比例。root 配置页淡入上移，退出反向过渡。进入桌面时在壁纸下方显示进度环和操作提示，桌面就绪后随遮罩淡出。
+
+## 多指触摸与系统手势（0.27.1-dev）
+
+对照仓库内 DroidDeck effe93d04ebfa3d873c627a6f2c28f0870ceb266 的 SessionActivity、DirectTouchHold、waylandcomp/src/compositor.c 和 DirectTouchHoldTest、SessionTouchRoutingTest。沿用直接触摸路径的触点 ID、逐指抬起和中断取消。嵌套 KWin 6.8.4 的 wayland_backend.cpp 处理 pointAdded 和 touchFrame，桌面无需引入 DroidDeck 的长按与模拟鼠标回退逻辑。
+
+旧版本在 WaylandActivity 只跟踪首指，合成器又把 ID 固定为 0。现在一次移动的所有触点共用一个时间戳、一次入队和一个 wl_touch.frame。KWinSession 在第一指按下时读取触摸开关，直到最后一指抬起或取消。失焦时取消触摸。保留左右返回、顶部通知栏与底部退出手势，不申请边缘排除区域，不写入系统三指截图设置。
+
+调试版先保存工作、退出桌面，再运行 `adb shell am instrument -w org.celestia.estoile/.KritaPinchTest`。测试会启动并关闭桌面，在 Krita 打开临时色块图，从 Activity 分发入口注入编号 7 和 3 的双指，先抬首指。旧逻辑无法满足画布先缩小再放大的断言。DBY2-W00 实测截图宽度为 1548 → 844 → 1452 像素。此测试不经过厂商系统手势识别，仍需手指实测。

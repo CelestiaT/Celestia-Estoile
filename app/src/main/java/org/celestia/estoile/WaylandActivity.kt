@@ -34,7 +34,7 @@ internal object WaylandBridge {
     external fun tryMaintenanceLock(fd: Int): Int
     external fun open(path: String, width: Int, height: Int, fd: Int, device: Long = 0, scale120: Int = 120): Int
     external fun step(bitmap: Bitmap?, time: Int, timeout: Int): Int
-    external fun input(kind: Int, x: Int, y: Int, code: Int, time: Int): Int
+    external fun input(kind: Int, x: Int, y: Int, code: Int, time: Int, endFrame: Boolean = true): Int
     external fun registerSlot(slot: Int, fd: Int): Int
     external fun logicalWidth(): Int
     external fun watchInput(fd: Int): Int
@@ -83,7 +83,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         engine.enqueue { engine.penSession?.let(action) }
     }
     private val pen = PenInput { bytes -> engine.enqueue { engine.penSession?.writePen(bytes) } }
-    private var finger = -1
+    private var fingers = 0 // Android pointer IDs are in 0..31
     private var buttons = 0
     private val traceMouse by lazy { File(cacheDir, "trace-mouse").exists() }
     internal val focused get() = resumed && hasWindowFocus()
@@ -433,6 +433,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         engine.focus(this, hasFocus && resumed)
         syncCapture()
         if (!hasFocus) {
+            cancelFingers()
             keyboard?.reset()
             hardware.releaseAll()
             updateButtons(0)
@@ -441,8 +442,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onPause() {
         resumed = false
-        cornerPending = false
-        desktopView.removeCallbacks(cornerTimeout)
+        cancelFingers()
         engine.focus(this, false)
         if (plasma) getSystemService(InputManager::class.java).unregisterInputDeviceListener(mouseListener)
         syncCapture()
@@ -450,9 +450,7 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         hardware.releaseAll()
         keyboard?.reset()
         pen.leave()
-        if (finger >= 0) send(3, 0, 0)
         updateButtons(0)
-        finger = -1
         super.onPause()
     }
 
@@ -525,8 +523,8 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
     private var cornerId = -1
     private val cornerTimeout = Runnable {
         if (cornerPending && resumed) {
-            send(0, cornerX, cornerY)
-            if (cornerLifted) send(2, cornerX, cornerY) else finger = cornerId
+            send(0, cornerX, cornerY, cornerId)
+            if (cornerLifted) send(2, cornerX, cornerY, cornerId) else fingers = 1 shl cornerId
         }
         cornerPending = false
     }
@@ -550,7 +548,11 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
             return true
         }
         if (!cornerPending) return false
-        if (action == MotionEvent.ACTION_CANCEL) cornerPending = false
+        if (action == MotionEvent.ACTION_DOWN) {
+            desktopView.removeCallbacks(cornerTimeout)
+            cornerTimeout.run()
+            return false
+        }
         if (action == MotionEvent.ACTION_UP && inside) {
             cornerLifted = true
             return true
@@ -561,25 +563,64 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         return false
     }
 
+    private fun cancelFingers() {
+        cornerPending = false
+        desktopView.removeCallbacks(cornerTimeout)
+        if (fingers != 0) send(3, 0, 0)
+        fingers = 0
+    }
+
+    // Snapshot one Android sample before the framework recycles it. Submit all
+    // contacts in one engine task and end the wl_touch frame only once.
+    private fun moveFingers(e: MotionEvent) {
+        val points = IntArray(e.pointerCount * 3)
+        var n = 0
+        for (i in 0 until e.pointerCount) {
+            val id = e.getPointerId(i)
+            if (fingers and (1 shl id) == 0) continue
+            points[n++] = id
+            points[n++] = ((e.getX(i).toInt() - area.left) * W / area.width()).coerceIn(0, W-1)
+            points[n++] = ((e.getY(i).toInt() - area.top) * H / area.height()).coerceIn(0, H-1)
+        }
+        if (n == 0) return
+        val time = e.eventTime.toInt()
+        engine.enqueue {
+            val session = engine.penSession
+            for (i in 0 until n step 3) {
+                val last = i + 3 == n
+                session?.input(1, points[i+1], points[i+2], points[i], time, last)
+                    ?: WaylandBridge.input(1, points[i+1], points[i+2], points[i], time, last)
+            }
+        }
+    }
+
     private fun handle(e: MotionEvent): Boolean {
-        if (area.isEmpty) return true
         val action = e.actionMasked
+        if (action == MotionEvent.ACTION_CANCEL) {
+            cancelFingers()
+            pen.leave()
+            updateButtons(0)
+            return true
+        }
+        if (area.isEmpty) return true
         if (kwin) {
             val index = if (action == MotionEvent.ACTION_MOVE)
                 (0 until e.pointerCount).firstOrNull { e.getToolType(it) == MotionEvent.TOOL_TYPE_STYLUS }
             else e.actionIndex.takeIf { e.getToolType(it) == MotionEvent.TOOL_TYPE_STYLUS }
             if (index != null) {
                 pen.handle(e, index, area, W, H)
-                return true
+                if (action != MotionEvent.ACTION_MOVE || fingers == 0) return true
             }
         }
         if (e.isFromSource(InputDevice.SOURCE_MOUSE) && wheel(e)) return true
-        val i = if (action == MotionEvent.ACTION_MOVE && finger >= 0)
-            e.findPointerIndex(finger) else e.actionIndex
-        if (i < 0) return true
+        if (action == MotionEvent.ACTION_MOVE && fingers != 0) {
+            moveFingers(e)
+            return true
+        }
+        val i = e.actionIndex
         val px = e.getX(i).toInt()
         val py = e.getY(i).toInt()
-        if (!area.contains(px, py) && finger < 0 && buttons == 0) {
+        if (!area.contains(px, py) && fingers == 0 && !cornerPending && buttons == 0) {
             // The fallback keyboard letterboxes the guest, not the host menu.
             if (plasma && e.getToolType(i) == MotionEvent.TOOL_TYPE_FINGER &&
                 action == MotionEvent.ACTION_DOWN && px < dp(42) && py < dp(42)) {
@@ -595,15 +636,19 @@ class WaylandActivity : Activity(), SurfaceHolder.Callback {
         if (e.getToolType(i) == MotionEvent.TOOL_TYPE_FINGER) {
             if (plasma && corner(e, px, py, x, y)) return true
             val id = e.getPointerId(i)
+            val bit = 1 shl id
             when (action) {
-                MotionEvent.ACTION_DOWN -> { finger = id; send(0, x, y) }
-                MotionEvent.ACTION_MOVE -> if (finger == id) send(1, x, y)
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> if (finger == id) {
-                    finger = -1
-                    send(1, x, y)
-                    send(2, x, y)
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                    if (!area.contains(px, py) || fingers and bit != 0) return true
+                    fingers = fingers or bit
+                    send(0, x, y, id)
                 }
-                MotionEvent.ACTION_CANCEL -> { finger = -1; send(3, x, y) }
+                MotionEvent.ACTION_MOVE -> moveFingers(e)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> if (fingers and bit != 0) {
+                    fingers = fingers and bit.inv()
+                    send(1, x, y, id)
+                    send(2, x, y, id)
+                }
             }
         } else {
             lastX = x
