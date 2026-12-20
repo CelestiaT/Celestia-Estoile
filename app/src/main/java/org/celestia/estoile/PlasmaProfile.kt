@@ -6,7 +6,7 @@ import java.io.File
 /** Require the separately provisioned 6.8 desktop. */
 internal object PlasmaProfile {
     const val DEFAULT_WIDTH = 2100
-    val widths = listOf(1280, 1600, 1920, DEFAULT_WIDTH, 2240, 2560)
+    val widths = listOf(1280, 1600, 1920, DEFAULT_WIDTH, 2240, 2560, 2800)
     fun width(context: Context): Int =
         context.getSharedPreferences("plasma", Context.MODE_PRIVATE).getInt("width", DEFAULT_WIDTH)
             .takeIf { it in widths } ?: DEFAULT_WIDTH

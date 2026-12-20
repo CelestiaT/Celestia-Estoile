@@ -98,7 +98,7 @@ DBY2-W00，Plasma 6.8.4。对照上表 DroidDeck effe93d04 的 droiddeck-session
 
 MainActivity 保存百分比，缺少该值时沿用 large68。SessionEngine 在会话中固定倍率与输出尺寸，KWinSession 传给宿主及笔输入映射。nested68.h 以 120 为单位发布 wp_fractional_scale_v1，server.c 发送整数 xdg_toplevel.configure 并从实际窗口几何获取输入缩放。纹理和 DMA-BUF 仍须严格同尺寸。以 2100 × 1380 的 175% 为例，逻辑高度为 789，乘回倍率得 1380.75，KWin 舍入为 1381。宿主在创建纹理前也按此值分配；保留用户选择的名义分辨率。100% 和已有 125% 选择保留。
 
-执行 `./gradlew --offline :app:compileReleaseKotlin` 后运行 `bash tests/scale-modes.sh`。在 DBY2-W00 的 6 × 6 个组合核对协议舍入及不超过 1 像素的尺寸误差，同时验证浏览器启动器覆盖、回退和本地偏好保留。
+执行 `./gradlew --offline :app:compileReleaseKotlin` 后运行 `bash tests/scale-modes.sh`。在 DBY2-W00 的 7 × 6 个组合核对协议舍入及不超过 1 像素的尺寸误差，同时验证浏览器启动器覆盖、回退和本地偏好保留。
 
 ## 0.30.3 · Bilibili 滚动
 
@@ -133,3 +133,9 @@ python3 tests/scroll-motion.py scroll.mkv
 
 0.30.3 同签名覆盖安装后在 root 设置页依次选择 175%、250%、200%、150%、125%、100%。每档重新启动，确认 KWin、Plasma 进程和不同尺寸的桌面面板。最终恢复 2100 × 1380、100%。未逐档复测笔和实体键鼠。从原底栏入口启动 Firefox，检查进程环境确认 GALLIUM_DRIVER=zink，检查 /etc/firefox-esr/estoile-vsync.js 中的默认值。未强制覆盖个人首选项。
 最后在该日用进程中打开 Bilibili 首页，同一手势测得 3.63 秒内 115 次画面位移，间隔中位数 32.5 ms、P95 约 67 ms。长帧仍存在。
+
+## 0.30.4 · 原生分辨率与 Firefox 实际合成
+
+参考 DroidDeck effe93d04 的 ModeSettingsDialog、SessionPrefs、SessionDisplay、SessionActivity、SessionState.outputSize、SessionService 和 SessionDisplayTest。MATCH_SCREEN 取面板尺寸。Estoile 仅面向横屏 DBY2-W00，在 PlasmaProfile 增加 2800 宽度，继续以屏幕比例计算偶数高度。保留 2100 默认值、无效设置回退、SessionEngine 的模式舍入和 WaylandActivity 的输入映射。无需更换 KWin 补丁、显存分配、同步或 Bitmap 回退路径。
+
+真机从登录页选择 2800 × 1840，100%，进入 Plasma，点击底栏 Firefox。实验开关开启。在 about:support 的 Graphics 栏确认 Display0 为 2800x1840@60Hz、Window Protocol 为 wayland。WebGL 1 为 Mesa zink Vulkan 1.3 Turnip Adreno 660。Compositing 为 WebRender (Software)。Decision Log 中 HW_COMPOSITING 被平台阻止，WEBRENDER 为 FEATURE_FAILURE_SOFTWARE_GL，DMABUF 为 FEATURE_FAILURE_NO_DRM_DEVICE。后者属于 Firefox 自己的能力检测，KWin 到 Android 的 DMA-BUF 交接仍是单独的路径。未定位具体检测条件或各段耗时。测试后恢复 2100 × 1380、100%，保留实验开关。原生模式其余倍率只测尺寸计算。

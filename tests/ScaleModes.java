@@ -5,6 +5,7 @@ import org.celestia.estoile.PlasmaProfile;
 class ScaleModes {
     public static void main(String[] args) {
         var profile = PlasmaProfile.INSTANCE;
+        if (!profile.getWidths().contains(2800) || PlasmaProfile.DEFAULT_WIDTH != 2100) throw new AssertionError();
         if (!profile.getScales().equals(List.of(100,125,150,175,200,250))) throw new AssertionError();
         for (var w : profile.getWidths()) {
             int h = (w * 1840 + 2800) / 5600 * 2;

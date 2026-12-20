@@ -1,4 +1,4 @@
-# M5 · Celestia-Estoile 0.30.3 本地分发
+# M5 · Celestia-Estoile 0.30.4 本地分发
 
 [平板安装和换机](INSTALL.md) · [旧版 ADB 内测记录](DISTRIBUTION-preview.md)
 
@@ -42,7 +42,7 @@ tools/sign-local.sh
 tools/pack-local.sh "$IMAGE/delta.tar.gz" "$IMAGE/installed-project"
 ```
 
-输出目录为 `build/distribution/Celestia-Estoile-0.30.3/`。不要把密钥库、密钥备份、口令、个人备份或测试设备目录加入版本库。更换签名会影响覆盖更新。公开发布二进制前还需核对各项授权、对应源码和通知。
+输出目录为 `build/distribution/Celestia-Estoile-0.30.4/`。不要把密钥库、密钥备份、口令、个人备份或测试设备目录加入版本库。更换签名会影响覆盖更新。公开发布二进制前还需核对各项授权、对应源码和通知。
 
 ## 2026-12-20 验收
 
